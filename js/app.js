@@ -13,7 +13,7 @@ import { renderDeadlines } from './views/deadlines.js';
 import { renderCourses } from './views/courses.js';
 import { openSettings } from './views/settings.js';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'sparkle', render: renderToday },

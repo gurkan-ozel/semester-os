@@ -47,7 +47,10 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-html, body { overflow-x: hidden; }
+/* Only the page scrolls. body must not become its own scroll box (overflow-x: hidden would make
+   it one): with overscroll-behavior on it, wheel/touchpad scrolling never reached the page. */
+html { overflow-x: hidden; overscroll-behavior-y: none; }
+body { overflow-x: clip; }
 body {
   margin: 0;
   background-color: var(--bg);
@@ -58,7 +61,6 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
   touch-action: manipulation;
-  overscroll-behavior-y: none;
 }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-user-select: none; user-select: none; }
