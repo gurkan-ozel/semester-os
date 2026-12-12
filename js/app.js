@@ -16,8 +16,13 @@ import { openSettings } from './views/settings.js';
 import { tickScene, renderOverlay, isFocusOpen } from './views/focus.js';
 import { pauseStudy, resumeStudy, stopStudy } from './views/study.js';
 import * as Rain from './rain-sound.js';
+import * as SFX from './sfx.js';
+import * as A from './anim.js';
+import { dayStatus, shouldCelebrate, studiedTodayMs, goalMinutes } from './model/day.js';
+import { sessionsOf, deadlinesOf, habitsOf } from './views/common.js';
+import { flickerScene } from './views/focus.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'sparkle', render: renderToday },
@@ -43,6 +48,10 @@ const ctx = {
   afterRender(fn) { pendingAfter.push(fn); },
   openSettings: () => openSettings(ctx),
   study: { pause: () => pauseStudy(ctx), resume: () => resumeStudy(ctx), stop: (btn) => stopStudy(ctx, btn) },
+  day: null, // today's "all done" status, worked out on every render
+  partyDay: null, // the day this device already threw the party (in memory, so a slow echo can't repeat it)
+  sfx: SFX,
+  dayStatus: () => (ctx.store ? statusOf(ctx.store.state) : null),
   async signOut() { closeSheet(); await signOut(); },
 };
 
@@ -52,19 +61,90 @@ function tabFromHash() {
   return TABS.some((t) => t.id === id) ? id : 'today';
 }
 
+function statusOf(st) {
+  return dayStatus({ habits: habitsOf(st), deadlines: deadlinesOf(st), sessions: sessionsOf(st), settings: st.settings }, Date.now());
+}
+
+const seenTabs = new Set();
+
 function render() {
   if (!ctx.store || !ctx.store.state.ready) return;
   ctx.tab = tabFromHash();
+  ctx.day = statusOf(ctx.store.state);
   const tab = TABS.find((t) => t.id === ctx.tab);
   main.replaceChildren(...tab.render(ctx).filter(Boolean));
   tabbar.hidden = false;
   tabbar.replaceChildren(...TABS.map((t) => h('button', { type: 'button', 'aria-current': t.id === ctx.tab ? 'page' : null,
-    onclick: () => { if (t.id === ctx.tab) window.scrollTo({ top: 0, behavior: 'smooth' }); else { ctx.go(t.id); window.scrollTo(0, 0); } } },
+    onclick: () => {
+      if (t.id === ctx.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      ctx.afterRender(() => { const ti = tabbar.querySelector('button[aria-current="page"] .ti'); if (ti) A.squash(ti); });
+      ctx.go(t.id); window.scrollTo(0, 0);
+    } },
   h('span', { class: 'ti' }, ico(t.icon, { size: 24 })), t.label)));
+  if (!seenTabs.has(ctx.tab)) { // cards bounce in on a tab's first render only
+    seenTabs.add(ctx.tab);
+    A.entrance([...main.children].slice(0, 8));
+  }
   tick();
   if (isFocusOpen()) renderOverlay(ctx);
   const fns = pendingAfter.splice(0);
   if (fns.length) requestAnimationFrame(() => fns.forEach((f) => { try { f(); } catch (e) { console.error(e); } }));
+  maybeParty();
+}
+
+// ---------- "all done today" party (once per day, on any tab) ----------
+
+function maybeParty() {
+  const st = ctx.store.state;
+  const d = ctx.day;
+  if (!d || document.hidden || ctx.partyDay === d.today) return;
+  if (!shouldCelebrate(d.all, st.settings.celebratedDay, d.today)) return;
+  ctx.partyDay = d.today;
+  ctx.afterRender(() => party()); // registered before the write: saving re-renders at once
+  ctx.store.patchSettings({ celebratedDay: d.today });
+}
+
+async function party() {
+  // let a milestone overlay finish first
+  for (let i = 0; i < 120 && document.querySelector('.ms-overlay'); i++) await A.wait(300);
+  await A.wait(250);
+  const logo = document.querySelector('.top .app-logo');
+  SFX.play('fanfare');
+  A.haptic();
+  if (logo && !A.reduced()) {
+    A.happyLogo(logo);
+    const c = A.center(logo);
+    const ring = h('div', { class: 'fx-ring dashed' });
+    document.getElementById('fx').append(ring);
+    ring.animate([
+      { transform: `translate(${c.x - 45}px, ${c.y - 45}px) scale(.4) rotate(0)`, opacity: 1 },
+      { transform: `translate(${c.x - 45}px, ${c.y - 45}px) scale(1.6) rotate(90deg)`, opacity: 0 },
+    ], { duration: 1100, delay: 700, easing: 'cubic-bezier(.15, .85, .3, 1)', fill: 'backwards' }).finished.then(() => ring.remove()).catch(() => ring.remove());
+    setTimeout(() => A.burst(c.x, c.y, { count: 16, spread: 1.3, color: '#ffd23f', kinds: ['x', 'x', 'star', 'heart', 'sparkle'] }), 1150);
+  }
+  setTimeout(() => toast('All done today! Chains, deadlines and study goal 🎉'), 900);
+}
+
+// ---------- daily goal reached (watched live, so a reload never repeats it) ----------
+
+let goalSeen = null; // { day, reached }
+function checkGoal(st) {
+  const now = Date.now();
+  const d = ctx.day ? ctx.day.today : null;
+  const reached = studiedTodayMs({ sessions: sessionsOf(st), settings: st.settings }, now) >= goalMinutes(st.settings) * 60000;
+  const before = goalSeen && goalSeen.day === d ? goalSeen.reached : null;
+  if (document.hidden) { if (before == null) goalSeen = { day: d, reached }; return; } // celebrate when you come back
+  goalSeen = { day: d, reached };
+  if (before === false && reached) goalParty(st);
+}
+
+async function goalParty(st) {
+  const min = goalMinutes(st.settings);
+  const whole = min % 60 === 0;
+  flickerScene();
+  SFX.play('fanfare');
+  await A.milestone({ n: whole ? min / 60 : min, unit: whole ? (min === 60 ? 'HOUR TODAY' : 'HOURS TODAY') : 'MINUTES TODAY', color: '#6a58e6',
+    title: 'Goal reached!', sub: 'Every window in the city is lit. Anything more is a bonus ✨' });
 }
 
 /** Updates running clocks without re-rendering the page. */
@@ -74,6 +154,7 @@ function tick() {
     const a = ctx.store.state.settings.active;
     if (Rain.isPlaying() && !(a && a.runningSince != null)) Rain.stop();
     tickScene(ctx.store.state);
+    checkGoal(ctx.store.state);
   }
   const a = ctx.store && ctx.store.state.settings.active;
   if (!a) return;
@@ -137,6 +218,7 @@ async function boot() {
 }
 
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
+document.addEventListener('click', (e) => SFX.tapFor(e)); // quiet tap for every button without its own sound
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 setInterval(() => { if (!document.hidden && !document.querySelector('.sheet')) render(); }, 60000);
 

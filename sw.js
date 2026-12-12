@@ -2,7 +2,7 @@
 // Firestore keeps its own offline copy of your data in IndexedDB; the Firebase SDK files are
 // cached here on first load so the app also opens offline.
 // When releasing, bump VERSION here and APP_VERSION in js/app.js together.
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const CACHE = `semester-os-${VERSION}`;
 const ASSETS = [
   './',
@@ -23,6 +23,7 @@ const ASSETS = [
   './js/import/csv.js',
   './js/insights.js',
   './js/model/courses.js',
+  './js/model/day.js',
   './js/model/deadlines.js',
   './js/model/habits.js',
   './js/model/plan-actions.js',
@@ -31,6 +32,7 @@ const ASSETS = [
   './js/model/sessions.js',
   './js/rain-sound.js',
   './js/scene-rain.js',
+  './js/sfx.js',
   './js/store.js',
   './js/streak.js',
   './js/terms.js',

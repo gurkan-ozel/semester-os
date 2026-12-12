@@ -12,7 +12,8 @@ import { PALETTE, courseShort } from '../model/courses.js';
 import { newId } from '../store.js';
 import * as A from '../anim.js';
 import { stickerX, xLogo } from '../icons.js';
-import { habitsOf, sessionsOf, today, currentCourses } from './common.js';
+import * as SFX from '../sfx.js';
+import { habitsOf, sessionsOf, today, currentCourses, pageHeader } from './common.js';
 
 const TILTS = ['-0.8deg', '0.6deg', '-0.4deg', '0.8deg'];
 let statsHabitId = null;
@@ -157,7 +158,9 @@ async function setMark(ctx, habit, k, value, extra = {}) {
   await ctx.store.put('habits', { ...habit, ...extra, marks, updatedAt: Date.now() });
 }
 
-const freshCard = (id) => document.querySelector(`.habit-card[data-id="${CSS.escape(id)}"]`);
+// The big card on Chains, or the mini row on Today: both tick through onTick.
+const freshCard = (id) => document.querySelector(`.habit-card[data-id="${CSS.escape(id)}"], .chain-mini[data-id="${CSS.escape(id)}"]`);
+const NUM = '.hc-num, .cm-num';
 
 async function onTick(ctx, id) {
   if (busy) return;
@@ -167,15 +170,17 @@ async function onTick(ctx, id) {
   const before = view(ctx, habit);
   const wasAll = allDoneToday(ctx);
   const card = freshCard(id);
-  const oldNum = card ? card.querySelector('.hc-num').textContent : null;
+  const oldNum = card ? card.querySelector(NUM).textContent : null;
 
   if (before.r.todayMark === 'done') {
+    SFX.play('untick');
     busy = true;
     try { await A.eraseX(card && card.querySelector('.sticker-x')); } finally { busy = false; }
-    ctx.afterRender(() => { const n = freshCard(id)?.querySelector('.hc-num'); if (n && n.textContent !== oldNum) A.sagNumber(n); });
+    ctx.afterRender(() => { const n = freshCard(id)?.querySelector(NUM); if (n && n.textContent !== oldNum) A.sagNumber(n); });
     await setMark(ctx, habit, before.t, null); // register the animation first: the save re-renders at once
     return;
   }
+  SFX.play('tick');
 
   const marks = { ...(habit.marks || {}), [before.t]: 'done' };
   const after = compute(habit, marks, before.t);
@@ -190,31 +195,34 @@ async function onTick(ctx, id) {
   ctx.afterRender(async () => {
     const fresh = freshCard(id);
     if (!fresh) return;
-    const btn = fresh.querySelector('.x-btn');
-    const num = fresh.querySelector('.hc-num');
+    const mini = fresh.classList.contains('chain-mini');
+    const btn = fresh.querySelector('.x-btn, .mini-x');
+    const num = fresh.querySelector(NUM);
     A.squash(btn);
     A.drawX(btn.querySelector('.sticker-x'), { delay: 50 });
     const c = A.center(btn);
-    setTimeout(() => A.burst(c.x, c.y, { color: habit.color }), 240);
+    setTimeout(() => A.burst(c.x, c.y, { color: habit.color, ...(mini ? { count: 10, spread: 0.7 } : {}) }), 240);
     if (after.current !== before.r.current) {
       A.popNumber(num, oldNum);
       const nc = A.center(num);
-      setTimeout(() => A.plusOne(nc.x + 20, nc.y - 30, habit.color, `+${after.current - before.r.current}`), 300);
+      setTimeout(() => { A.plusOne(nc.x + 20, nc.y - 30, habit.color, `+${after.current - before.r.current}`); SFX.play('coin'); }, 300);
     }
     const cells = fresh.querySelectorAll('.day-cell');
     const conns = fresh.querySelectorAll('.connector');
-    A.snapLink(cells[cells.length - 1], conns[conns.length - 1], fresh.querySelector('.hc-strip'));
+    if (cells.length) A.snapLink(cells[cells.length - 1], conns[conns.length - 1], fresh.querySelector('.hc-strip'));
     A.jiggle(fresh);
     if (party) {
       busy = true;
       await A.wait(A.reduced() ? 0 : 950);
+      SFX.play('fanfare');
       await A.milestone({ ...milestoneCopy(party, habit), n: party, color: habit.color });
       busy = false;
     }
-    if (!wasAll && allDoneToday(ctx)) {
-      const logo = document.querySelector('.chains-logo');
+    // All chains done: a small logo hop, unless the whole-day party (js/app.js) takes over today.
+    if (!wasAll && allDoneToday(ctx) && ctx.partyDay !== (ctx.day && ctx.day.today)) {
+      const logo = document.querySelector('.top .app-logo');
       if (logo) A.happyLogo(logo);
-      if (!party) setTimeout(() => toast(habitsOf(ctx.store.state).length > 1 ? 'Everything done today! 🎉' : 'Done for today! 🎉'), 700);
+      if (!party) setTimeout(() => { SFX.play('coin'); toast(habitsOf(ctx.store.state).length > 1 ? 'Every chain done today! 🎉' : 'Chain done for today! 🎉'); }, 700);
     }
   });
   await setMark(ctx, habit, before.t, 'done', celebrated ? { celebrated } : {}); // after registering: saving re-renders at once
@@ -226,6 +234,7 @@ async function onFreeze(ctx, id) {
   A.haptic();
   const t = today(ctx.store.state, Date.now());
   const was = (habit.marks || {})[t] === 'freeze';
+  SFX.play(was ? 'untick' : 'tap');
   ctx.afterRender(() => {
     const btn = freshCard(id)?.querySelector('.x-btn');
     if (!btn) return;
@@ -290,9 +299,7 @@ export function renderChains(ctx) {
   const st = ctx.store.state;
   const hs = habitsOf(st);
   const t = today(st, Date.now());
-  const out = [h('header', { class: 'top' },
-    h('span', { class: 'logo chains-logo' }, xLogo(52)),
-    h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, allDoneToday(ctx) ? 'All done today ✨' : D.formatLong(t)), h('h1', {}, 'Chains')))];
+  const out = [pageHeader(ctx, { title: 'Chains', logo: 'x', eyebrow: hs.length && allDoneToday(ctx) ? 'Every chain done ✨' : D.formatLong(t) })];
   if (!hs.length) {
     out.push(h('div', { class: 'empty-state' }, h('div', { class: 'empty-art' }, xLogo(120)),
       h('h2', {}, "Don't break the chain"),
@@ -317,17 +324,12 @@ export function chainsMini(ctx) {
     const tickBtn = habit.autoRule
       ? h('span', { class: `mini-x ${mark === 'done' ? 'done' : ''}`, title: `Ticks after ${ruleText(st, habit)}` }, mark === 'done' ? ico('x', { size: 22, stroke: '#fff', width: 7 }) : ico('timer', { size: 22, width: 4 }))
       : h('button', { type: 'button', class: `mini-x ${mark === 'done' ? 'done' : mark === 'freeze' ? 'frozen' : ''}`, 'aria-label': mark === 'done' ? `Undo ${habit.name}` : `Tick ${habit.name}`,
-        onclick: async (e) => {
-          const b = e.currentTarget;
-          A.squash(b); A.haptic();
-          const p = A.center(b);
-          if (mark !== 'done') A.burst(p.x, p.y, { color: habit.color, count: 10, spread: 0.6 });
-          await setMark(ctx, habit, v.t, mark === 'done' ? null : 'done');
-        } }, mark === 'done' ? ico('x', { size: 22, stroke: '#fff', width: 7 }) : mark === 'freeze' ? ico('snow', { size: 22, width: 4 }) : ico('x', { size: 22, width: 5, cls: 'x-ghost' }));
-    return h('div', { class: 'chain-mini', style: { '--c': habit.color } },
+        onclick: () => onTick(ctx, habit.id) }, // same animation, sounds and milestone party as the big card
+      mark === 'done' ? stickerX({ size: 30, color: '#ffffff', width: 7 }) : mark === 'freeze' ? ico('snow', { size: 22, width: 4 }) : ico('x', { size: 22, width: 5, cls: 'x-ghost' }));
+    return h('div', { class: 'chain-mini', 'data-id': habit.id, style: { '--c': habit.color } },
       h('button', { type: 'button', class: 'cm-main', onclick: () => ctx.go('chains') },
         h('span', { class: 'cm-name' }, habit.name),
-        h('span', { class: 'cm-streak' }, ico('flame', { size: 18, width: 3.4 }), `${v.r.current}`)),
+        h('span', { class: 'cm-streak' }, ico('flame', { size: 18, width: 3.4 }), h('span', { class: 'pop-host' }, h('span', { class: 'cm-num' }, `${v.r.current}`)))),
       tickBtn);
   });
 }

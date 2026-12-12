@@ -6,29 +6,49 @@ import * as SE from '../model/sessions.js';
 import { formatClock, formatDuration, parseHHMM, hours1 } from '../time.js';
 import { newId } from '../store.js';
 import { termRange, termName } from '../terms.js';
-import { squash, burst, center } from '../anim.js';
+import * as A from '../anim.js';
+import * as SFX from '../sfx.js';
 import * as Rain from '../rain-sound.js';
 import { sceneCard, isFocusOpen } from './focus.js';
-import { currentCourses, sessionsOf, today, courseSelect, openDeadlines, sessionRowText, emptyState, sectionTitle, courseColor } from './common.js';
+import { currentCourses, sessionsOf, today, courseSelect, openDeadlines, sessionRowText, emptyState, sectionTitle, courseColor, courseChip, pageHeader, rememberNumbers, popNum } from './common.js';
+import { formatLong } from '../date.js';
 
 // ---------- timer actions (used by Today too) ----------
 
+/** After the timer changes: the timer card (or focus clock) gives a little bounce. */
+function bounceTimer(ctx) {
+  ctx.afterRender(() => {
+    const card = document.querySelector('.timer-card');
+    if (card) A.squash(card.querySelector('.timer-clock'));
+    const f = document.querySelector('.focus-overlay .f-clock');
+    if (f) A.squash(f);
+    const scene = document.querySelector('.scene-card');
+    if (scene) A.jiggle(scene);
+  });
+}
+
 export async function startStudy(ctx, courseKey, deadlineId = null) {
+  SFX.play('start'); A.haptic();
   if (Rain.isOn()) Rain.play(); // inside the tap, as iOS requires
+  bounceTimer(ctx);
   await ctx.store.patchSettings({ active: SE.startTimer(courseKey, deadlineId, Date.now()) });
 }
 
 export async function pauseStudy(ctx) {
   const a = ctx.store.state.settings.active;
   if (!a) return;
+  SFX.play('pause');
   Rain.stop();
+  bounceTimer(ctx);
   await ctx.store.patchSettings({ active: SE.pauseTimer(a, Date.now()) });
 }
 
 export async function resumeStudy(ctx) {
   const a = ctx.store.state.settings.active;
   if (!a) return;
+  SFX.play('start');
   if (Rain.isOn()) Rain.play();
+  bounceTimer(ctx);
   await ctx.store.patchSettings({ active: SE.resumeTimer(a, Date.now()) });
 }
 
@@ -36,12 +56,20 @@ export async function stopStudy(ctx, btn) {
   const { store } = ctx;
   const active = store.state.settings.active;
   if (!active) return;
+  SFX.play('stop'); A.haptic();
   Rain.stop();
   const s = SE.stopTimer(active, Date.now(), newId());
-  if (s) await store.put('sessions', s); // save first, then clear the timer
+  const p = btn && btn.isConnected ? A.center(btn) : null; // before saving: the save rebuilds the page
+  const color = courseColor(store.state, active.courseKey);
+  if (s) {
+    const mins = Math.round(SE.sessionMs(s) / 60000);
+    if (p) { A.burst(p.x, p.y, { color }); A.plusOne(p.x, p.y - 30, color, `+${mins} min`); }
+    setTimeout(() => SFX.play('coin'), 380);
+    ctx.afterRender(rememberNumbers()); // flip the totals that changed
+    await store.put('sessions', s); // save first, then clear the timer
+  }
   await store.patchSettings({ active: null });
   if (!s) { toast('Under a minute, so nothing was saved.'); return; }
-  if (btn) { const p = center(btn); burst(p.x, p.y, { color: courseColor(store.state, s.courseKey) }); }
   toast(`Saved ${formatDuration(SE.sessionMs(s))} of ${courseShort(store.state.courses.get(s.courseKey), s.courseKey)} ✨`);
 }
 
@@ -66,10 +94,10 @@ export function timerCard(ctx, { compact = false } = {}) {
     compact ? null : h('div', { style: { marginBottom: '12px' } }, working),
     h('div', { class: 'btn-row' },
       running
-        ? h('button', { class: 'secondary-btn', type: 'button', onclick: (e) => { squash(e.currentTarget); pauseStudy(ctx); } }, ico('pause', { size: 20 }), 'Pause')
+        ? h('button', { class: 'secondary-btn', type: 'button', onclick: () => pauseStudy(ctx) }, ico('pause', { size: 20 }), 'Pause')
         : h('button', { class: 'secondary-btn', type: 'button', onclick: () => resumeStudy(ctx) }, ico('play', { size: 20 }), 'Resume'),
       stopBtn),
-    compact ? null : h('button', { class: 'link-btn', type: 'button', onclick: () => confirmSheet('Discard this session?', 'The time on the clock will not be saved.', 'Discard', () => { Rain.stop(); return store.patchSettings({ active: null }); }, { danger: true }) }, 'Discard'),
+    compact ? null : h('button', { class: 'link-btn', type: 'button', onclick: () => confirmSheet('Discard this session?', 'The time on the clock will not be saved.', 'Discard', () => { SFX.play('oops'); Rain.stop(); return store.patchSettings({ active: null }); }, { danger: true }) }, 'Discard'),
   );
 }
 
@@ -80,10 +108,10 @@ export function renderStudy(ctx) {
   const st = store.state;
   const now = Date.now();
   const courses = currentCourses(st);
-  const out = [h('header', { class: 'top plain' }, h('h1', {}, 'Study'))];
+  const out = [pageHeader(ctx, { title: 'Study', eyebrow: formatLong(today(st, now)) })];
 
   if (!courses.length) {
-    out.push(emptyState('No courses yet', `Import your courses.csv in Settings so the timer knows this term's courses (${termName(st.settings.currentTerm)}).`,
+    out.push(emptyState('No courses yet', `Import your courses.csv in Settings so the timer knows this term's courses (${termName(st.settings.currentTerm)}). Then pick one and let it rain 🌧`,
       h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings')));
     return out;
   }
@@ -94,7 +122,7 @@ export function renderStudy(ctx) {
     out.push(h('div', { class: 'section-title' }, 'Tap a course to start'));
     out.push(h('div', { class: 'course-picks' }, courses.map((c) => {
       const next = openDeadlines(st, c.key)[0];
-      return h('button', { class: 'course-pick', type: 'button', style: { '--c': c.color }, onclick: (e) => { squash(e.currentTarget); startStudy(ctx, c.key); } },
+      return h('button', { class: 'course-pick', type: 'button', style: { '--c': c.color }, onclick: () => startStudy(ctx, c.key) },
         h('span', { class: 'dot' }),
         h('span', { class: 'cp-main' }, courseLabel(c), next ? h('span', { class: 'cp-sub' }, `Next: ${next.title}`) : null),
         ico('play', { size: 22 }));
@@ -109,9 +137,9 @@ export function renderStudy(ctx) {
   const term = SE.totalsByCourse(sessions, tr ? SE.dayRange(tr.start, tr.end, st.settings.dayStartHour) : null);
   const maxWeek = Math.max(1, ...courses.map((c) => week.get(c.key) || 0));
   const weekTotal = courses.reduce((a, c) => a + (week.get(c.key) || 0), 0);
-  out.push(sectionTitle('This week', h('span', { class: 'muted small' }, `${hours1(weekTotal)} h`)));
+  out.push(sectionTitle('This week', h('span', { class: 'muted small' }, popNum('week-total', `${hours1(weekTotal)} h`))));
   out.push(h('div', { class: 'card' }, courses.map((c) => h('div', { style: { '--c': c.color, marginBottom: '10px' } },
-    h('div', { class: 'row-between small' }, h('b', {}, courseShort(c)), h('span', { class: 'muted' }, `${formatDuration(week.get(c.key) || 0)} · term ${hours1(term.get(c.key) || 0)} h`)),
+    h('div', { class: 'row-between small' }, h('b', {}, courseShort(c)), h('span', { class: 'muted' }, popNum(`week-${c.key}`, formatDuration(week.get(c.key) || 0)), ` · term ${hours1(term.get(c.key) || 0)} h`)),
     h('div', { class: 'bar' }, h('i', { style: { width: `${((week.get(c.key) || 0) / maxWeek) * 100}%` } }))))));
 
   // recent
@@ -121,7 +149,7 @@ export function renderStudy(ctx) {
     out.push(h('div', { class: 'list' }, recent.map((s) => h('button', { class: 'row', type: 'button', style: { '--c': courseColor(st, s.courseKey) }, onclick: () => editSessionSheet(ctx, s) },
       h('span', { class: 'dot' }),
       h('span', { class: 'r-main' },
-        h('div', { class: 'r-title' }, courseShort(st.courses.get(s.courseKey), s.courseKey)),
+        h('div', { class: 'r-title' }, courseChip(st, s.courseKey)),
         h('div', { class: 'r-sub' }, sessionRowText(s), s.deadlineId && st.deadlines.get(s.deadlineId) ? ` · ${st.deadlines.get(s.deadlineId).title}` : '', s.live ? ' · Ders Zamanı' : s.source === 'import' ? ' · imported' : '')),
       h('span', { class: 'r-side' }, formatDuration(SE.sessionMs(s)))))));
   }
@@ -158,6 +186,8 @@ function manualSheet(ctx) {
           day: day.value, startMin: parseHHMM(start.value) ?? 0, minutes: Number(mins.value), now: Date.now() });
         if (!course.value) return err.show('Pick a course.');
         if (!s || !day.value) return err.show('Check the day and minutes (1 to 960).');
+        SFX.play('coin');
+        ctx.afterRender(rememberNumbers());
         await ctx.store.put('sessions', s);
         close();
         toast(`Added ${formatDuration(SE.sessionMs(s))}.`);
@@ -190,7 +220,7 @@ function editSessionSheet(ctx, s) {
           await ctx.store.put('sessions', { ...s, courseKey: course.value, deadlineId: dlWrap.querySelector('select').value || null, updatedAt: Date.now() });
           close();
         } }, 'Save'),
-        h('button', { class: 'danger-btn', type: 'button', onclick: () => confirmSheet('Delete this session?', 'Chains it ticked will update too.', 'Delete', () => ctx.store.remove('sessions', s.id), { danger: true }) }, 'Delete'),
+        h('button', { class: 'danger-btn', type: 'button', onclick: () => confirmSheet('Delete this session?', 'Chains it ticked will update too.', 'Delete', () => { SFX.play('oops'); return ctx.store.remove('sessions', s.id); }, { danger: true }) }, 'Delete'),
         h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
     ];
   });

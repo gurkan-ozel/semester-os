@@ -6,25 +6,77 @@ import { estimateMultiplier, suggestHours } from '../insights.js';
 import { mondayOf, addDays, dayKey, formatShort } from '../date.js';
 import { newId } from '../store.js';
 import { displayCode } from '../terms.js';
-import { burst, center } from '../anim.js';
-import { currentCourses, deadlinesOf, sessionsOf, today, courseSelect, deadlineRow, emptyState, courseColor } from './common.js';
+import * as A from '../anim.js';
+import * as SFX from '../sfx.js';
+import { stickerX } from '../icons.js';
+import { currentCourses, deadlinesOf, sessionsOf, today, courseSelect, deadlineRow, emptyState, emptyNote, courseColor, pageHeader, rememberNumbers, settle } from './common.js';
 
 let filter = '';
 let showDone = false;
+const busy = new Set();
+
+const freshRow = (id) => document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
+
+/** Deadlines due this week (Mon–Sun of today). */
+function thisWeek(st, now) {
+  const mon = mondayOf(today(st, now));
+  const sun = addDays(mon, 6);
+  return deadlinesOf(st).filter((x) => x.dueDate >= mon && x.dueDate <= sun);
+}
 
 export async function toggleDone(ctx, d, btn) {
+  if (busy.has(d.id)) return;
+  const st = ctx.store.state;
   const done = isOpen(d);
-  await ctx.store.put('deadlines', { ...d, status: done ? 'done' : 'todo', doneAt: done ? Date.now() : null, updatedAt: Date.now() });
-  if (done && btn) { const p = center(btn); burst(p.x, p.y, { color: courseColor(ctx.store.state, d.courseKey), count: 10 }); }
+  const write = () => ctx.store.put('deadlines', { ...d, status: done ? 'done' : 'todo', doneAt: done ? Date.now() : null, updatedAt: Date.now() });
+  if (!done) { // undo
+    SFX.play('untick');
+    ctx.afterRender(() => { const r = freshRow(d.id); if (r) A.jiggle(r); });
+    await write();
+    return;
+  }
+  busy.add(d.id);
+  SFX.play('tick'); A.haptic();
+  const flip = rememberNumbers(); // e.g. Today's "Due in 7 days" tile
+  const color = courseColor(st, d.courseKey);
+  const week = thisWeek(st, Date.now());
+  const cleared = week.some((x) => x.id === d.id) && week.filter(isOpen).length === 1;
+  try {
+    // The row leaves the open list when saved, so the X draws first and then the save happens.
+    if (btn && btn.isConnected && !A.reduced()) {
+      const x = stickerX({ size: 26, color: '#ffffff', width: 6 });
+      btn.setAttribute('aria-pressed', 'true');
+      btn.replaceChildren(x);
+      A.squash(btn);
+      A.drawX(x, { delay: 40 });
+      const p = A.center(btn);
+      setTimeout(() => A.burst(p.x, p.y, { color, count: 10, spread: 0.7 }), 220);
+      await A.wait(560);
+      const row = btn.closest('.row');
+      if (row && row.isConnected) {
+        await settle(row.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(14px) scale(.96)', opacity: 0 }],
+          { duration: 240, easing: 'ease-in', fill: 'forwards' }), 240);
+      }
+    }
+    ctx.afterRender(flip);
+    await write();
+  } finally { busy.delete(d.id); }
+  if (cleared) {
+    const n = week.length;
+    await A.wait(A.reduced() ? 0 : 200);
+    SFX.play('fanfare');
+    await A.milestone({ n, color, unit: 'DONE THIS WEEK', title: 'Week cleared!', sub: 'Nothing left due this week. Go touch grass 🌱' });
+  }
 }
 
 export function renderDeadlines(ctx) {
   const st = ctx.store.state;
   const now = Date.now();
   const courses = currentCourses(st);
-  const out = [h('header', { class: 'top plain' }, h('h1', {}, 'Deadlines'))];
+  const openCount = deadlinesOf(st).filter(isOpen).length;
+  const out = [pageHeader(ctx, { title: 'Deadlines', eyebrow: openCount ? `${openCount} open` : 'All clear' })];
   if (!courses.length) {
-    out.push(emptyState('No courses yet', 'Deadlines belong to courses. Import courses.csv in Settings first.',
+    out.push(emptyState('No courses yet', 'Deadlines belong to courses. Import courses.csv in Settings first, then nothing sneaks up on you.',
       h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings')));
     return out;
   }
@@ -38,7 +90,7 @@ export function renderDeadlines(ctx) {
   const all = deadlinesOf(st).filter((d) => !filter || d.courseKey === filter).sort(byDue);
   const open = all.filter(isOpen);
   const done = all.filter((d) => !isOpen(d)).reverse();
-  if (!open.length) out.push(h('p', { class: 'empty' }, 'Nothing open. Add the next assignment or exam when you hear about it.'));
+  if (!open.length) out.push(emptyNote('🌱', 'No deadlines. Go touch grass. Add the next one when you hear about it.'));
 
   const thisMon = mondayOf(today(st, now));
   let lastHead = null;
@@ -84,6 +136,10 @@ export function deadlineSheet(ctx, old = null, preset = {}) {
       try {
         const doc = cleanDeadline({ courseKey: course.value, kind: kind.value, title: title.value, dueDate: date.value, dueTime: time.value,
           weight: weight.value, estHours: est.value, status: old ? old.status : 'todo' }, { id: old ? old.id : newId(), now: Date.now(), old });
+        if (!old) {
+          SFX.play('coin');
+          ctx.afterRender(() => { const r = freshRow(doc.id); if (r) A.entrance([r]); });
+        }
         await ctx.store.put('deadlines', doc);
         close();
         toast(old ? 'Saved.' : 'Added. The timer can now count toward it.');
@@ -100,7 +156,12 @@ export function deadlineSheet(ctx, old = null, preset = {}) {
       err,
       h('div', { class: 'actions' },
         h('button', { class: 'primary-btn', type: 'button', onclick: save }, old ? 'Save' : 'Add'),
-        old ? h('button', { class: 'danger-btn', type: 'button', onclick: () => confirmSheet('Delete this deadline?', 'Study sessions linked to it stay, just unlinked.', 'Delete', () => ctx.store.remove('deadlines', old.id), { danger: true }) }, 'Delete') : null,
+        old ? h('button', { class: 'danger-btn', type: 'button', onclick: () => confirmSheet('Delete this deadline?', 'Study sessions linked to it stay, just unlinked.', 'Delete', async () => {
+          SFX.play('oops');
+          const r = freshRow(old.id);
+          if (r && !A.reduced()) await settle(r.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.6)', opacity: 0 }], { duration: 300, easing: 'ease-in', fill: 'forwards' }), 300);
+          await ctx.store.remove('deadlines', old.id);
+        }, { danger: true }) }, 'Delete') : null,
         h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
     ];
   }, { color: old ? courseColor(st, old.courseKey) : null });

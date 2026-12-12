@@ -155,9 +155,19 @@ export function renderOverlay(ctx) {
       a.runningSince != null
         ? h('button', { class: 'secondary-btn', type: 'button', onclick: () => actions.pause() }, ico('pause', { size: 20 }), 'Pause')
         : h('button', { class: 'secondary-btn', type: 'button', onclick: () => actions.resume() }, ico('play', { size: 20 }), 'Resume'),
-      h('button', { class: 'primary-btn', type: 'button', onclick: (e) => { actions.stop(e.currentTarget); closeFocus(ctx); } }, ico('stop', { size: 20 }), 'Stop & save'))
+      h('button', { class: 'primary-btn', type: 'button', onclick: async (e) => { const b = e.currentTarget; await actions.stop(b); closeFocus(ctx); } }, ico('stop', { size: 20 }), 'Stop & save'))
       : h('p', { class: 'f-hint' }, 'Start a course on the Study tab and the rain begins.'),
   ].filter(Boolean)); // replaceChildren would print a null as the text "null"
 }
 
 export const isFocusOpen = () => !!overlay;
+
+/** A quick window flicker when the daily goal is reached. */
+export function flickerScene() {
+  if (!scene || reduced()) return;
+  const el = scene.root;
+  el.classList.remove('goal-flicker');
+  void el.getBoundingClientRect();
+  el.classList.add('goal-flicker');
+  setTimeout(() => el.classList.remove('goal-flicker'), 1400);
+}

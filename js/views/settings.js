@@ -9,6 +9,7 @@ import { formatShort } from '../date.js';
 import { exportAll } from '../store.js';
 import { formatDuration } from '../time.js';
 import { sessionMs } from '../model/sessions.js';
+import * as SFX from '../sfx.js';
 
 export function openSettings(ctx) {
   const st = ctx.store.state;
@@ -34,6 +35,7 @@ export function openSettings(ctx) {
 
       field('Current term', term, h('span', { class: 'hint' }, r ? `${formatShort(r.start)} – ${formatShort(r.end)} ${r.end.slice(0, 4)}` : '')),
       field('A day ends at', dayStart, h('span', { class: 'hint' }, 'Late-night study before this time counts for the day before.')),
+      soundsCard(),
 
       h('div', { class: 'section-title' }, 'Bring in your data'),
       h('p', { class: 'small muted' }, 'Reads the files only. Course Planner, Ders Zamanı and X stay exactly as they are.'),
@@ -50,6 +52,18 @@ export function openSettings(ctx) {
       h('p', { class: 'about small muted' }, `Semester OS ${ctx.version} · `, ctx.mode === 'firebase' ? 'data in your private Firebase project' : 'data in this browser'),
     ];
   });
+}
+
+/** Sound effects: on/off and volume, saved on this device only. */
+function soundsCard() {
+  const on = h('input', { type: 'checkbox', checked: SFX.isOn() });
+  const vol = h('input', { type: 'range', min: '0.05', max: '1', step: '0.05', value: String(SFX.volume()), 'aria-label': 'Sound volume', disabled: !SFX.isOn() });
+  on.addEventListener('change', () => { SFX.setOn(on.checked); vol.disabled = !on.checked; if (on.checked) SFX.play('coin'); });
+  vol.addEventListener('change', () => { SFX.setVolume(vol.value); SFX.play('tick'); });
+  return h('div', { class: 'card sounds-card' },
+    h('label', { class: 'form-field inline' }, on, 'Sounds'),
+    h('label', { class: 'f-vol' }, '🔈', vol, '🔊'),
+    h('p', { class: 'hint' }, 'Little clicks, chimes and a fanfare when you finish things. On iPhone they follow the silent switch; the haptics still work.'));
 }
 
 /** Live link to Ders Zamanı: how many sessions arrive, and pickers for courses it can't match. */

@@ -5,6 +5,9 @@ import { dayKey, diffDays, formatShort } from '../date.js';
 import { termCourses, courseLabel, courseShort } from '../model/courses.js';
 import { dueTs, isOpen, byDue, kindLabel, isExam, loggedMs, relDays } from '../model/deadlines.js';
 import { formatTime, hours1 } from '../time.js';
+import { semLogo, xLogo } from '../icons.js';
+import * as A from '../anim.js';
+import * as SFX from '../sfx.js';
 
 export function today(state, now) {
   return dayKey(now, state.settings.dayStartHour);
@@ -52,13 +55,14 @@ export function deadlineRow(d, state, now, { onToggle, onOpen }) {
   const open = isOpen(d);
   const logged = loggedMs(d, sessions);
   const cls = ['row', !open && 'done', open && t < now && 'late', open && t >= now && days <= 2 && 'soon'].filter(Boolean).join(' ');
-  return h('div', { class: cls, style: { '--c': courseColor(state, d.courseKey) } },
-    h('button', { class: 'check', type: 'button', 'aria-pressed': String(!open), 'aria-label': open ? `Mark ${d.title} done` : `Mark ${d.title} not done`, onclick: onToggle }, open ? '' : '✓'),
+  return h('div', { class: cls, 'data-id': d.id, style: { '--c': courseColor(state, d.courseKey) } },
+    h('button', { class: 'check', type: 'button', 'aria-pressed': String(!open), 'aria-label': open ? `Mark ${d.title} done` : `Mark ${d.title} not done`, onclick: onToggle },
+      open ? '' : ico('x', { size: 20, stroke: '#ffffff', width: 6.5 })),
     h('button', { class: 'r-main', type: 'button', style: { border: '0', background: 'none', padding: '0', textAlign: 'left' }, onclick: onOpen },
       h('div', { class: 'r-title' }, d.title),
       h('div', { class: 'r-sub' },
         h('span', { class: `tag${isExam(d) ? ' exam' : ''}` }, kindLabel(d.kind)),
-        courseShort(state.courses.get(d.courseKey), d.courseKey), ' · ', dueText(d, state, now)),
+        courseChip(state, d.courseKey), dueText(d, state, now)),
       d.estHours ? h('div', {},
         h('div', { class: `bar${logged > d.estHours * 3600000 ? ' over' : ''}` }, h('i', { style: { width: `${Math.min(100, (logged / (d.estHours * 3600000)) * 100)}%` } })),
         h('div', { class: 'r-sub' }, `${hours1(logged)} of ${d.estHours} h logged`)) : null),
@@ -71,10 +75,68 @@ export function sessionRowText(s) {
   return `${formatShort(dayKey(segs[0].start, 0))} · ${formatTime(segs[0].start)}–${formatTime(segs[segs.length - 1].end)}`;
 }
 
-export function emptyState(title, text, button) {
+/** Small pill in the course colour (deadline and session rows). */
+export function courseChip(state, key) {
+  return h('span', { class: 'course-chip', style: { '--cc': courseColor(state, key) } }, courseShort(state.courses.get(key), key));
+}
+
+export function emptyState(title, text, button, { art = semLogo(110) } = {}) {
   return h('div', { class: 'empty-state' },
-    h('div', { class: 'empty-art' }, ico('book', { size: 96 })),
+    h('div', { class: 'empty-art' }, art),
     h('h2', {}, title), h('p', {}, text), button || null);
+}
+
+/** A friendly one-line empty note with a little sticker. */
+export function emptyNote(emoji, text, ...more) {
+  return h('p', { class: 'empty friendly' }, h('span', { class: 'empty-sticker', 'aria-hidden': 'true' }, emoji), h('span', {}, text, ...more));
+}
+
+/**
+ * Every tab's header: logo (the one that throws the "all done today" party), eyebrow, title,
+ * doodle dots behind it, and optional buttons on the right.
+ */
+export function pageHeader(ctx, { title, eyebrow, logo = 'sem', right = null }) {
+  const done = ctx.day && ctx.day.all;
+  return h('header', { class: `top doodle${done ? ' all-done' : ''}` },
+    h('span', { class: `logo app-logo${logo === 'x' ? ' chains-logo' : ''}` }, logo === 'x' ? xLogo(52) : semLogo(52)),
+    h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, done ? 'All done today ✨' : eyebrow), h('h1', {}, title)),
+    right);
+}
+
+/**
+ * One-line reaction: sound + squash + optional burst / "+1" label at an element.
+ * Sounds always play; the anim helpers skip the big motion when reduced motion is on.
+ */
+export function celebrate(el, { sound, burst = false, color, count = 10, spread = 0.7, kinds, plus, squash = true, haptic = false } = {}) {
+  if (sound) SFX.play(sound);
+  if (haptic) A.haptic();
+  if (!el || !el.isConnected) return null;
+  if (squash) A.squash(el);
+  const c = A.center(el);
+  if (burst) A.burst(c.x, c.y, { color, count, spread, kinds });
+  if (plus) A.plusOne(c.x + 10, c.y - 24, color || '#0d9c8b', plus);
+  return c;
+}
+
+/** Numbers marked data-pop="name": remember them now, flip the ones that changed after the next render. */
+export function rememberNumbers() {
+  const old = new Map([...document.querySelectorAll('[data-pop]')].map((el) => [el.dataset.pop, el.textContent]));
+  return () => {
+    for (const el of document.querySelectorAll('[data-pop]')) {
+      const was = old.get(el.dataset.pop);
+      if (was != null && was !== el.textContent) A.popNumber(el, was);
+    }
+  };
+}
+
+/** Resolves when an animation ends, or after its planned time if frames are throttled. */
+export function settle(anim, ms) {
+  return Promise.race([anim.finished.catch(() => {}), A.wait(ms + 60)]);
+}
+
+/** Wraps a number so popNumber can flip it in place. */
+export function popNum(name, text) {
+  return h('span', { class: 'pop-host' }, h('span', { 'data-pop': name }, text));
 }
 
 export function sectionTitle(text, right) {

@@ -13,9 +13,10 @@ import * as SE from '../model/sessions.js';
 import { termRange, termName, displayCode, normCode } from '../terms.js';
 import { hours1, formatDuration } from '../time.js';
 import { formatShort } from '../date.js';
-import { currentCourses, sessionsOf, today, openDeadlines, dueText } from './common.js';
+import { currentCourses, sessionsOf, today, openDeadlines, dueText, pageHeader, emptyState, emptyNote, popNum, rememberNumbers, celebrate } from './common.js';
 import { deadlineSheet } from './deadlines.js';
-import { burst, center, squash } from '../anim.js';
+import * as A from '../anim.js';
+import * as SFX from '../sfx.js';
 import { newId } from '../store.js';
 
 let section = 'term';
@@ -27,16 +28,13 @@ const gradeCls = (g) => (!g ? '' : g[0] === 'A' ? 'g-a' : g[0] === 'B' ? 'g-b' :
 export function renderPlanner(ctx) {
   const st = ctx.store.state;
   const s = settingsOf(st);
-  const out = [h('header', { class: 'top plain' }, h('div', { class: 'grow' },
-    h('div', { class: 'eyebrow' }, termName(s.currentTerm)), h('h1', {}, 'Planner')),
-  h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Settings', onclick: () => ctx.openSettings() }, ico('gear', { size: 24 })))];
+  const out = [pageHeader(ctx, { title: 'Planner', eyebrow: termName(s.currentTerm),
+    right: h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Settings', onclick: () => ctx.openSettings() }, ico('gear', { size: 24 })) })];
 
   if (!st.courses.size) {
-    out.push(h('div', { class: 'empty-state' }, h('div', { class: 'empty-art' }, ico('book', { size: 96 })),
-      h('h2', {}, 'Your degree plan lives here'),
-      h('p', {}, 'Import courses.csv from Course Planner in Settings, or start adding courses term by term.'),
-      h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings'),
-      h('button', { class: 'ghost-btn', type: 'button', onclick: () => { section = 'plan'; addCourseSheet(ctx, s.currentTerm); } }, 'Add a course')));
+    out.push(emptyState('Your degree plan lives here', 'Import courses.csv from Course Planner in Settings, or start adding courses term by term. Future you says thanks 🎓',
+      [h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings'),
+        h('button', { class: 'ghost-btn', type: 'button', onclick: () => { section = 'plan'; addCourseSheet(ctx, s.currentTerm); } }, 'Add a course')]));
     return out;
   }
 
@@ -80,16 +78,16 @@ function kpis(ctx) {
 
   return h('section', { class: 'kpis', 'aria-label': 'GPA summary' },
     h('div', { class: 'kpi k1' }, h('div', { class: 'lbl' }, 'Cumulative GPA'),
-      h('div', { class: 'val' }, P.fmtGpa(an.cum), h('small', {}, ' / 4.00')),
+      h('div', { class: 'val' }, popNum('cgpa', P.fmtGpa(an.cum)), h('small', {}, ' / 4.00')),
       h('div', { class: 'sub' }, an.cc ? `${an.cc} GPA credits${honor ? ` · ${honor}` : ''}` : 'No grades yet')),
     h('div', { class: 'kpi k2' }, h('div', { class: 'lbl' }, 'Projected'),
-      h('div', { class: 'val' }, P.fmtGpa(anP.cum), delta != null && Math.abs(delta) >= 0.005 ? h('small', { class: delta > 0 ? 'up' : 'down' }, ` ${delta > 0 ? '+' : ''}${delta.toFixed(2)}`) : null),
+      h('div', { class: 'val' }, popNum('proj', P.fmtGpa(anP.cum)), delta != null && Math.abs(delta) >= 0.005 ? h('small', { class: delta > 0 ? 'up' : 'down' }, ` ${delta > 0 ? '+' : ''}${delta.toFixed(2)}`) : null),
       h('div', { class: 'sub' }, anP.cum !== an.cum ? `with ${termName(s.currentTerm).toLowerCase()} expected grades` : 'Set expected grades to see a projection')),
     h('div', { class: 'kpi k3' }, h('div', { class: 'lbl' }, 'Target ', target),
       T > 0 ? lineEl('This term', P.targetLine(T, an, rCur)) : null,
       T > 0 ? lineEl('Rest of plan', P.targetLine(T, an, rAll)) : null),
     h('div', { class: 'kpi k4' }, h('div', { class: 'lbl' }, 'Credits of ', gradIn),
-      h('div', { class: 'val' }, String(an.earned), h('small', {}, ' earned')),
+      h('div', { class: 'val' }, popNum('earned', String(an.earned)), h('small', {}, ' earned')),
       h('div', { class: 'meter', 'aria-hidden': 'true' },
         h('i', { class: 'm-earned', style: { width: `${earnedPct}%` } }),
         h('i', { class: 'm-planned', style: { left: `${earnedPct}%`, width: `${plannedPct}%` } }),
@@ -106,7 +104,7 @@ function thisTerm(ctx) {
   const courses = currentCourses(st);
   const out = [];
   if (!courses.length) {
-    out.push(h('p', { class: 'empty' }, `No courses in ${termName(s.currentTerm)} yet.`));
+    out.push(emptyNote('📚', `No courses in ${termName(s.currentTerm)} yet. A blank page, full of possibility.`));
     out.push(addBtn(ctx, s.currentTerm));
     return out;
   }
@@ -137,7 +135,7 @@ function thisTerm(ctx) {
     const r = fs.rows.find((x) => x.key === c.key);
     const next = openDeadlines(st, c.key);
     const corr = correctedExpected(c.expected, cal);
-    wrap.append(h('div', { class: 'card course-card', style: { '--c': c.color } },
+    wrap.append(h('div', { class: 'card course-card', 'data-key': c.key, style: { '--c': c.color } },
       h('div', { class: 'row-between' },
         h('h3', {}, h('span', { class: 'dot' }), displayCode(c.code)),
         h('button', { class: `grade-chip ${gradeCls(c.grade || c.expected)}${!c.grade && c.expected ? ' pencil' : ''}`, type: 'button',
@@ -161,6 +159,55 @@ function thisTerm(ctx) {
   if (!fs.enough) out.push(h('p', { class: 'grad-note' }, 'After 3 hours of logged study, each card compares its share of your credits with its share of your hours.'));
   out.push(addBtn(ctx, s.currentTerm));
   return out;
+}
+
+/** A new course row bounces in (sound + entrance after the save re-renders). */
+function arrive(ctx, key) {
+  SFX.play('tap');
+  ctx.afterRender(() => {
+    const el = document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (el) { A.entrance([el]); const c = A.center(el); setTimeout(() => A.burst(c.x, c.y, { count: 6, spread: 0.5, kinds: ['star', 'sparkle'], color: '#ffd23f' }), 350); }
+  });
+}
+
+const HONOR_RANK = { 'High honor': 2, Honor: 1 };
+
+/**
+ * Grade reactions: the CGPA numbers flip and flash green/red, an A gets stars, and crossing the
+ * target or an honour line gets a little party on the KPI. Returns the sound to play.
+ */
+function gradeReaction(ctx, before, after, { field: f, grade, target }) {
+  const crossedTarget = target > 0 && after.proj != null && (before.proj == null || before.proj < target) && after.proj >= target;
+  const honor = P.honorOf(after.proj);
+  const crossedHonor = honor && (HONOR_RANK[honor] || 0) > (HONOR_RANK[P.honorOf(before.proj)] || 0);
+  const topGrade = f === 'grade' && grade && P.PTS[grade] >= 4;
+  const flip = rememberNumbers();
+  const dir = (a, b) => (a == null || b == null || Math.abs(a - b) < 0.005 ? 0 : a > b ? 1 : -1);
+  const dCum = dir(after.cum, before.cum);
+  const dProj = dir(after.proj, before.proj);
+  ctx.afterRender(() => {
+    flip();
+    for (const [sel, d] of [['.kpi.k1 .val', dCum], ['.kpi.k2 .val', dProj]]) {
+      const el = document.querySelector(sel);
+      if (!el || !d) continue;
+      el.classList.remove('flash-up', 'flash-down');
+      void el.offsetWidth;
+      el.classList.add(d > 0 ? 'flash-up' : 'flash-down');
+    }
+    if (crossedTarget || crossedHonor) {
+      const k = document.querySelector('.kpi.k2') || document.querySelector('.kpi.k1');
+      if (k && !A.reduced()) {
+        k.animate([{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(-4deg) scale(1.08)', offset: 0.3 },
+          { transform: 'rotate(3deg) scale(1.04)', offset: 0.6 }, { transform: 'rotate(0) scale(1)' }], { duration: 700, delay: 200, easing: 'ease-out' });
+        const c = A.center(k);
+        setTimeout(() => A.burst(c.x, c.y, { count: 14, spread: 1.1, color: '#ffd23f', kinds: ['star', 'sparkle', 'heart', 'x'] }), 420);
+      }
+      setTimeout(() => toast(crossedTarget ? `Projected CGPA hits your ${target.toFixed(2)} target! 🎯` : `${honor} territory! ★`), 500);
+    }
+  });
+  if (crossedTarget || crossedHonor || topGrade) return 'fanfare';
+  if (!grade) return 'untick';
+  return dCum > 0 || (f === 'expected' && dProj > 0) ? 'coin' : 'tap';
 }
 
 function addBtn(ctx, term) {
@@ -207,7 +254,7 @@ function termCard(ctx, t, an, anP, cs) {
   if (summer && !list.length && !isCur) {
     return h('button', { class: 'term-mini', type: 'button', onclick: () => addCourseSheet(ctx, t) }, `+ ${termName(t)}`);
   }
-  return h('div', { class: `term-card${isCur ? ' current' : ''}` },
+  return h('div', { class: `term-card${isCur ? ' current' : ''}`, 'data-term': t },
     h('button', { class: 'term-head', type: 'button', onclick: () => termSheet(ctx, t) },
       h('span', { class: 'term-label' }, termName(t), isCur ? h('span', { class: 'now-tag' }, 'Now') : null),
       h('span', { class: 'term-gpa' }, g != null ? `${proj ? '≈ ' : ''}${g.toFixed(2)}` : '', P.honorOf(g) ? ' ★' : ''),
@@ -217,7 +264,7 @@ function termCard(ctx, t, an, anP, cs) {
         const rep = an.replaced.has(c.key);
         const off = rep || c.includeInGpa === false;
         const gr = c.grade || (c.transfer ? 'TR' : '') || c.expected;
-        return h('button', { class: `course-row${off ? ' off' : ''}`, type: 'button', style: { '--c': c.color }, onclick: () => courseSheet(ctx, c.key) },
+        return h('button', { class: `course-row${off ? ' off' : ''}`, type: 'button', 'data-key': c.key, style: { '--c': c.color }, onclick: () => courseSheet(ctx, c.key) },
           h('span', { class: 'dot' }),
           h('span', { class: 'cr-code' }, displayCode(c.code), c.retakeOf ? h('span', { class: 'mini-tag' }, 'retake') : null, c.transfer ? h('span', { class: 'mini-tag' }, 'transfer') : null),
           h('span', { class: 'cr-cr' }, `${c.credits}`),
@@ -294,6 +341,7 @@ function placeFromPool(ctx, pc) {
         h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
           try {
             const c = newCourse(st, pc.code, term.value, { credits: pc.credits || 3 });
+            arrive(ctx, c.key);
             await ctx.store.put('courses', c);
             close(); toast(`Added ${displayCode(c.code)} to ${termName(term.value)}.`);
           } catch (e) { if (e instanceof PlanError) err.show(e.message); else throw e; }
@@ -336,6 +384,7 @@ export function addCourseSheet(ctx, term) {
       try {
         const cr = parseFloat(credits.value);
         const c = newCourse(st, code.value, term, { credits: cr >= 0 && cr <= 20 ? cr : 3 });
+        arrive(ctx, c.key);
         await ctx.store.put('courses', c);
         close(); toast(`Added ${displayCode(c.code)}.`);
       } catch (e) { if (e instanceof PlanError) err.show(e.message); else throw e; }
@@ -392,19 +441,25 @@ export function courseSheet(ctx, key, opts = {}) {
       const base = P.analyze(all, s, field_ === 'expected' ? 'projected' : 'actual').cum;
       const val = cur[field_] || '';
       const letters = P.LETTER_GRADES;
-      const pick = async (g, btn) => {
+      const pick = async (g) => {
         const next = val === g ? '' : g;
+        const nums = (list) => ({ cum: P.analyze(list, s).cum, proj: P.analyze(list, s, 'projected').cum });
+        const before = nums(all);
         cur = { ...cur, [field_]: next, updatedAt: Date.now() };
-        await ctx.store.put('courses', cur);
-        if (next && btn) { squash(btn); if (field_ === 'grade' && P.PTS[next] >= 3.7) { const p = center(btn); burst(p.x, p.y, { color: cur.color, count: 8, spread: 0.5 }); } }
+        const after = nums(cs.map((x) => (x.key === key ? cur : x)));
+        const sound = gradeReaction(ctx, before, after, { field: field_, grade: next, target: s.target });
+        await ctx.store.put('courses', cur); // reactions registered first: the save re-renders at once
         draw();
+        const chip = wrap.querySelector(`.gbtn[data-g="${CSS.escape(g)}"]`);
+        const top = field_ === 'grade' && next && P.PTS[next] >= 4;
+        celebrate(chip, { sound, burst: top, color: cur.color, count: 9, spread: 0.6, kinds: ['star', 'sparkle'], haptic: true });
       };
       const grid = h('div', { class: 'grade-grid' }, letters.map((g) => {
         const wi = P.whatIf(all, s, key, field_, g);
-        return h('button', { type: 'button', class: `gbtn ${gradeCls(g)}`, 'aria-pressed': String(val === g), onclick: (e) => pick(g, e.currentTarget) },
+        return h('button', { type: 'button', class: `gbtn ${gradeCls(g)}`, 'data-g': g, 'aria-pressed': String(val === g), onclick: () => pick(g) },
           h('b', {}, g), h('small', {}, wi == null ? '—' : wi.toFixed(2)));
       }),
-      field_ === 'grade' ? P.OTHER_GRADES.map((g) => h('button', { type: 'button', class: 'gbtn g-o', 'aria-pressed': String(val === g), title: P.OTHER_LABEL[g], onclick: (e) => pick(g, e.currentTarget) }, h('b', {}, g), h('small', {}, P.OTHER_LABEL[g].slice(0, 5)))) : null);
+      field_ === 'grade' ? P.OTHER_GRADES.map((g) => h('button', { type: 'button', class: 'gbtn g-o', 'data-g': g, 'aria-pressed': String(val === g), title: P.OTHER_LABEL[g], onclick: () => pick(g) }, h('b', {}, g), h('small', {}, P.OTHER_LABEL[g].slice(0, 5)))) : null);
       wrap.replaceChildren(
         h('p', { class: 'muted' }, `${termName(cur.term)} · ${cur.credits} credits${cur.instructor ? ` · ${cur.instructor}` : ''}`),
         h('div', { class: 'segmented two' },
@@ -452,21 +507,33 @@ function detailsForm(ctx, getCur, close) {
     const next = { ...cur, credits: cr, instructor: instructor.value.trim().slice(0, 60), notes: notes.value.slice(0, 1000),
       includeInGpa: inGpa.checked, transfer: transfer.checked, transferFrom: tFrom.value.trim(), transferFor: tFor.value.trim(),
       retakeOf: retake.value, color, updatedAt: Date.now() };
-    await ctx.store.put('courses', next);
-    if (move.value !== cur.term) {
-      try {
-        const m = planMove({ ...st, courses: new Map(st.courses).set(cur.key, next) }, cur.key, move.value);
-        if (m) await applyMove(ctx.store, m);
-        toast(`Moved to ${termName(move.value)}.`);
-      } catch (e) { if (e instanceof PlanError) { err.show(e.message); return; } throw e; }
-    } else toast('Saved.');
+    if (move.value === cur.term) {
+      await ctx.store.put('courses', next);
+      toast('Saved.');
+      close();
+      return;
+    }
+    let m;
+    try { m = planMove({ ...ctx.store.state, courses: new Map(ctx.store.state.courses).set(cur.key, next) }, cur.key, move.value); } catch (e) { if (e instanceof PlanError) { err.show(e.message); return; } throw e; }
+    // The row flies to its new term card (on the Plan view), then the move is saved.
     close();
+    SFX.play('coin');
+    const row = document.querySelector(`.course-row[data-key="${CSS.escape(cur.key)}"]`);
+    const target = document.querySelector(`.term-card[data-term="${CSS.escape(move.value)}"] .term-head`);
+    if (row && target) await A.flyTo(row, target);
+    await ctx.store.put('courses', next);
+    if (m) {
+      ctx.afterRender(() => { const el = document.querySelector(`[data-key="${CSS.escape(m.course.key)}"]`); if (el) A.entrance([el]); });
+      await applyMove(ctx.store, m);
+    }
+    toast(`Moved to ${termName(move.value)}.`);
   };
   const del = () => {
     const imp = deleteImpact(st, c.key);
     confirmSheet(`Delete ${displayCode(c.code)}?`,
       `It leaves your plan${imp.deadlines.length ? ` with its ${imp.deadlines.length} deadline${imp.deadlines.length === 1 ? '' : 's'}` : ''}. Study sessions stay in your history.`,
       'Delete', async () => {
+        SFX.play('oops');
         await ctx.store.remove('courses', c.key);
         for (const d of imp.deadlines) await ctx.store.remove('deadlines', d.id);
         close();

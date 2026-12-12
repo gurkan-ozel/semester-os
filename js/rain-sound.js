@@ -220,3 +220,6 @@ export function stop(immediate = false) {
 export function debugState() {
   return { ctx: ctx ? ctx.state : null, playing: !!current, on: pref.on, vol: pref.vol };
 }
+
+/** The shared AudioContext (created on first use; resumed when possible). Used by js/sfx.js. */
+export function getCtx() { return ensure() ? ctx : null; }

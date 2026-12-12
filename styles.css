@@ -795,3 +795,59 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 .f-vol input { width: 60%; accent-color: var(--c); }
 .f-btns { margin-top: 16px; }
 .f-hint { text-align: center; color: var(--muted); margin-top: 16px; }
+
+/* ---------- 1.2: joy everywhere ---------- */
+/* doodle dots behind every tab header */
+.top.doodle { position: relative; isolation: isolate; }
+.top.doodle::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: -8px; bottom: -6px; left: 34%; right: 12px;
+  background:
+    radial-gradient(circle, var(--sun) 0 3.5px, var(--ink) 4px 5.4px, transparent 6px) 6% 16% / 14px 14px no-repeat,
+    radial-gradient(circle, var(--pink) 0 2.5px, var(--ink) 3px 4.2px, transparent 4.8px) 30% 86% / 12px 12px no-repeat,
+    radial-gradient(circle, var(--teal) 0 3px, var(--ink) 3.5px 4.8px, transparent 5.4px) 52% 10% / 14px 14px no-repeat,
+    radial-gradient(circle, var(--lav) 0 2px, var(--ink) 2.5px 3.8px, transparent 4.4px) 70% 72% / 10px 10px no-repeat,
+    radial-gradient(circle, var(--sun) 0 2px, var(--ink) 2.5px 3.8px, transparent 4.4px) 88% 22% / 10px 10px no-repeat,
+    radial-gradient(circle, rgba(36, 33, 45, .18) 0 2px, transparent 2.6px) 18% 60% / 8px 8px no-repeat,
+    radial-gradient(circle, rgba(36, 33, 45, .18) 0 2px, transparent 2.6px) 62% 46% / 8px 8px no-repeat;
+}
+.top.all-done::before { animation: dotsTwinkle 2.6s ease-in-out infinite; }
+.top.all-done .eyebrow { color: var(--pink); }
+@keyframes dotsTwinkle { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-3px); opacity: .75; } }
+.top .icon-btn { position: relative; z-index: 1; }
+
+/* the dashed ring of the "all done today" party */
+.fx-ring.dashed { width: 90px; height: 90px; border: 4px dashed var(--pink); }
+
+/* numbers that flip (popNumber needs a positioned parent) */
+.pop-host { position: relative; display: inline-block; }
+[data-pop] { display: inline-block; }
+.kpi .val.flash-up [data-pop] { animation: flashUp 1.4s ease-out; }
+.kpi .val.flash-down [data-pop] { animation: flashDown 1.4s ease-out; }
+@keyframes flashUp { 0%, 60% { color: #12a150; text-shadow: 2px 2px 0 #c9f2d9; } 100% { color: inherit; } }
+@keyframes flashDown { 0%, 60% { color: var(--danger); text-shadow: 2px 2px 0 #fde0e5; } 100% { color: inherit; } }
+
+/* course-colour chips on deadline and session rows */
+.course-chip {
+  display: inline-block; font-size: 11.5px; font-weight: 900; line-height: 1.35;
+  padding: 0 7px; margin-right: 5px; border: 2px solid var(--ink); border-radius: 999px;
+  background: color-mix(in srgb, var(--cc, var(--c)) 26%, #fffdf9); color: var(--ink);
+}
+.row .r-title .course-chip { font-size: 13px; padding: 1px 9px; }
+.check[aria-pressed="true"] { background: var(--c, var(--teal)); }
+.check .sticker-x { overflow: visible; }
+
+/* friendly empty notes */
+.empty.friendly { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 2.5px dashed rgba(36, 33, 45, .25); border-radius: var(--wob-2); background: var(--paper); margin: 4px 0 12px; }
+.empty-sticker { flex: none; font-size: 26px; display: inline-block; animation: bob 2.8s ease-in-out infinite; }
+
+/* mini chain rows use the sticker X like the big cards */
+.mini-x .sticker-x { overflow: visible; }
+
+/* the city flickers when today's goal is reached */
+.goal-flicker { animation: goalFlicker 1.3s steps(1, end); }
+@keyframes goalFlicker { 0%, 30%, 60% { filter: brightness(1.35) saturate(1.2); } 15%, 45% { filter: brightness(.85); } 100% { filter: none; } }
+
+.sounds-card .f-vol { justify-content: flex-start; margin-top: 4px; }
+.sounds-card .f-vol input { width: 70%; accent-color: var(--lav); }
+.sounds-card .form-field { margin-bottom: 4px; }

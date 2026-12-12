@@ -12,6 +12,7 @@ import * as I from '../js/insights.js';
 import { dayKey } from '../js/date.js';
 import * as P from '../js/model/plan.js';
 import { newCourse, planMove, PlanError } from '../js/model/plan-actions.js';
+import { dayStatus, shouldCelebrate, habitSettled } from '../js/model/day.js';
 
 const results = [];
 function test(name, fn) {
@@ -345,5 +346,38 @@ test('plan: moving a course re-points sessions, deadlines, chains, retakes and l
   eq(back.courses.length, 0);
   throws(() => planMove(st, 'M@SO1', 'FR1'), 'target has the same code');
 });
+
+// ---------- all done today (1.2) ----------
+{
+  const T = '2026-12-12';
+  const hab = (id, marks = {}, schedule = { type: 'daily' }) => ({ ...cleanHabit({ name: id, schedule }, { id, now: at(12, 1), todayKey: '2026-12-01' }), marks });
+  const dl = (id, dueDate, status = 'todo') => ({ id, courseKey: 'C', title: id, kind: 'assignment', dueDate, status });
+  const study = (mins) => [sess('s1', 'C', at(12, 12, 9), mins)];
+  const base = { settings: { dayStartHour: 4, dailyGoalMin: 180, active: null }, habits: [hab('a', { [T]: 'done' })], deadlines: [dl('d1', '2026-12-15')], sessions: study(180) };
+  test('all done: chains ticked, nothing due today, goal met', () => {
+    const r = dayStatus(base, NOW);
+    eq([r.today, r.chains, r.deadlines, r.goal, r.all], [T, true, true, true, true]);
+  });
+  test('all done needs every part', () => {
+    eq(dayStatus({ ...base, habits: [...base.habits, hab('b')] }, NOW).all, false, 'unticked chain');
+    eq(dayStatus({ ...base, deadlines: [dl('d2', T)] }, NOW).all, false, 'open deadline due today');
+    eq(dayStatus({ ...base, deadlines: [dl('d2', T, 'done'), dl('d3', '2026-12-10')] }, NOW).all, true, 'done today / overdue from before do not block');
+    eq(dayStatus({ ...base, sessions: study(179) }, NOW).goal, false, 'one minute short');
+    eq(dayStatus({ ...base, sessions: study(60), settings: { ...base.settings, dailyGoalMin: 60 } }, NOW).all, true, 'custom goal');
+  });
+  test('all done counts the running timer and rest days', () => {
+    const active = SE.startTimer('C', null, NOW - 60 * 60000);
+    eq(dayStatus({ ...base, sessions: study(120), settings: { ...base.settings, active } }, NOW).goal, true);
+    const weekdaysOnly = hab('w', {}, { type: 'weekdays', days: [1, 2, 3, 4, 5] }); // the 12th is a Saturday
+    ok(habitSettled(weekdaysOnly, [], T, 4), 'rest day counts as settled');
+    eq(dayStatus({ ...base, habits: [weekdaysOnly] }, NOW).chains, true);
+  });
+  test('party plays once per day', () => {
+    eq(shouldCelebrate(true, null, T), true);
+    eq(shouldCelebrate(true, T, T), false, 'already celebrated today');
+    eq(shouldCelebrate(true, '2026-12-11', T), true, 'yesterday’s flag does not count');
+    eq(shouldCelebrate(false, null, T), false);
+  });
+}
 
 export { results };
