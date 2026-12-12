@@ -4,6 +4,10 @@ One phone web app where your **courses, study time, deadlines and habit chains t
 synced across your devices with Firebase. It is a new app: Course Planner, Ders Zamanı and X are not
 changed. Their files are only *read* once by the importers.
 
+**Live:** https://gurkan-ozel.github.io/semester-os/ · repo `gurkan-ozel/semester-os`.
+Install on iPhone: open the link in Safari → Share → Add to Home Screen, then always open it from that icon.
+Sign in with your Ders Zamanı email and password.
+
 Background: `../reports/Semester OS connected apps.md` (why these features, with evidence).
 
 ## What talks to what
@@ -41,20 +45,21 @@ python3 tools/devserver.py 8790
 - App: http://127.0.0.1:8790
 - Tests: http://127.0.0.1:8790/tests/unit.html (should say "All … tests passed")
 
-While `js/firebase-config.js` is empty, the app runs in **this device only** mode (localStorage).
+With `js/firebase-config.js` emptied, the app runs in **this device only** mode (localStorage), handy for tests.
 
-## Firebase setup (once)
-1. console.firebase.google.com → **Add project** (free Spark plan).
-2. **Authentication → Sign-in method → Google → Enable**. Under **Settings → Authorized domains**, add `gurkan-ozel.github.io`.
-3. **Firestore Database → Create database** (production mode, location `eur3`).
-4. **Firestore → Rules**: paste `firestore.rules` and **Publish**.
-5. **Project settings → Your apps → Web** → copy the config into `js/firebase-config.js`.
+## Firebase
+Semester OS lives in the existing Firebase project **ders-zamani** (`ders-zamani-dc6b7`), next to Ders Zamanı:
+- Sign-in: **email/password**, the same account as Ders Zamanı (Google sign-in is deliberately not used:
+  adding it for the same email can break the password login).
+- Semester OS writes only under `semester/{uid}/…`. It **reads** Ders Zamanı's `users/{uid}` document
+  (`data` = Ders Zamanı's backup JSON) so its sessions appear live and read-only. It never writes there.
+- `firestore.rules` is what's published (Ders Zamanı's rule unchanged + a `semester/{uid}` block).
+- `gurkan-ozel.github.io` is an authorized domain. The web config is public by design; the rules protect the data.
 
-The web config is public by design; the rules protect the data.
-
-## Data model (Firestore, under `users/{uid}/`)
+## Data model (Firestore, under `semester/{uid}/`)
 `courses/{CODE@TERM}`, `sessions/{id}`, `deadlines/{id}`, `habits/{id}` (marks inside), `meta/settings`
-(current term, day start, the running timer so it continues on another device, import dates).
+(current term, day start, the running timer so it continues on another device, import dates,
+`dzLinks` = manual Ders Zamanı course → course links).
 
 ## Notes
 - A day ends at 04:00 by default (Settings). Weeks are Monday–Sunday.
