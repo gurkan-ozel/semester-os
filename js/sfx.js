@@ -7,7 +7,7 @@ import { getCtx } from './rain-sound.js';
 
 const PREF_KEY = 'semesteros.sfx';
 const CEIL = 0.7;
-export const NAMES = ['tap', 'tick', 'untick', 'start', 'pause', 'stop', 'coin', 'fanfare', 'oops'];
+export const NAMES = ['tap', 'tick', 'untick', 'start', 'pause', 'stop', 'coin', 'fanfare', 'oops', 'meow', 'purr'];
 
 const pref = { on: true, vol: 0.4 };
 try {
@@ -123,6 +123,50 @@ const SOUNDS = {
       tone(c, o, t + i * 0.09, f * 2, last ? 0.4 : 0.12, { vol: 0.05 });
     });
     for (let i = 0; i < 6; i++) tone(c, o, t + 0.36 + i * 0.045, 2200 + Math.random() * 1800, 0.12, { vol: 0.07 });
+  },
+  meow(c, o, t) { // a short "mew": a buzzy voice through two vowel-ish formants, pitch up then down
+    const k = 0.9 + Math.random() * 0.22; // a slightly different cat every time
+    const dur = 0.42 + Math.random() * 0.1;
+    const v = c.createOscillator();
+    v.type = 'sawtooth';
+    v.frequency.setValueAtTime(560 * k, t);
+    v.frequency.exponentialRampToValueAtTime(820 * k, t + dur * 0.35);
+    v.frequency.exponentialRampToValueAtTime(470 * k, t + dur);
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.5, t + 0.04);
+    env.gain.setValueAtTime(0.5, t + dur * 0.6);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    v.connect(env);
+    // "m-ee-ow": the first formant opens from a closed "m" and rounds off at the end
+    [[1, 'f1', 0.9], [2, 'f2', 0.45]].forEach(([, , vol], i) => {
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = i ? 9 : 6;
+      const base = i ? 2600 * k : 1000 * k;
+      bp.frequency.setValueAtTime(base * 0.55, t);
+      bp.frequency.exponentialRampToValueAtTime(base * 1.1, t + dur * 0.3);
+      bp.frequency.exponentialRampToValueAtTime(base * 0.7, t + dur);
+      const g = c.createGain(); g.gain.value = vol * 2.2;
+      env.connect(bp).connect(g).connect(o);
+    });
+    v.start(t); v.stop(t + dur + 0.05);
+  },
+  purr(c, o, t) { // a low rumble that throbs about 25 times a second
+    const dur = 1.3;
+    const v = c.createOscillator();
+    v.type = 'sawtooth'; v.frequency.value = 48 + Math.random() * 8;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
+    const am = c.createGain(); am.gain.value = 0.5; // 0.5 ± 0.5: throbs between silence and full
+    const lfo = c.createOscillator(); lfo.frequency.value = 24;
+    const depth = c.createGain(); depth.gain.value = 0.5;
+    lfo.connect(depth).connect(am.gain);
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.9, t + 0.25);
+    env.gain.setValueAtTime(0.9, t + dur - 0.35);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    v.connect(lp).connect(am).connect(env).connect(o);
+    v.start(t); lfo.start(t); v.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
   },
   oops(c, o, t) { // gentle low wobble
     const osc = tone(c, o, t, 260, 0.42, { type: 'triangle', vol: 0.32, to: 170, attack: 0.02 });

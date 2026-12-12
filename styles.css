@@ -763,6 +763,9 @@ button.row:active { transform: translate(1px, 1px); }
 @keyframes tail { from { transform: rotate(-8deg); } to { transform: rotate(10deg); } }
 .scn .ear { animation: ear 6.5s ease-in-out infinite; transform-origin: 306px 242px; }
 @keyframes ear { 0%, 88%, 100% { transform: rotate(0); } 91% { transform: rotate(12deg); } 94% { transform: rotate(-4deg); } }
+.scn .cat { cursor: pointer; transform-origin: 300px 320px; -webkit-tap-highlight-color: transparent; outline: none; }
+.scn .cat:focus-visible .cat-hit { stroke: var(--lav, #6a58e6); stroke-width: 3; stroke-dasharray: 6 5; }
+.scn .ear-l { transform-origin: 294px 242px; }
 .scn .leaf { animation: leaf 4.6s ease-in-out infinite alternate; transform-origin: 72px 230px; }
 .scn .leaf.b { animation-duration: 5.4s; animation-delay: -2s; }
 @keyframes leaf { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }

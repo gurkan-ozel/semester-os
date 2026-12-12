@@ -29,6 +29,7 @@ function rng(seed) {
 }
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const f1 = (v) => v.toFixed(1);
 
 // ============ Day cycle ============
@@ -75,7 +76,7 @@ function hatch(R, { x, y, w, h, step = 14, len = 7, ang = -0.5, jitter = 4, skip
   return d;
 }
 
-function rain() {
+function rain(opts = {}) {
   const p = `rs${++uid}`;
   const R = rng(11);
   const root = s('svg', { viewBox: '0 0 361 420', class: 'scn scn-rain', role: 'img', preserveAspectRatio: 'xMidYMid meet' });
@@ -165,17 +166,21 @@ function rain() {
 
   // rain: short slanted dashes; two stacked copies loop seamlessly along the slant
   const RISE = 200, RUN = 73; // the copy above sits RUN px to the right
+  // Each copy holds the SAME drops, the upper one shifted by exactly one tile (RUN, -RISE), so
+  // when the layer has moved one tile the upper copy sits where the lower one started: no seam.
+  // Drops span x -30…400 so neither copy ever leaves an empty corner on the 50…311 glass.
   const rainLayer = (cls, n, len, w) => {
     const g = s('g', { cls }, sky);
+    const drops = [];
+    for (let i = 0; i < n; i++) drops.push([-30 + R() * 430, 40 - len + R() * RISE]);
     let d = '';
-    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) {
-      const x = 40 + R() * 350 + k * RUN, y = 34 + R() * RISE - k * RISE;
-      d += `M${f1(x)} ${f1(y)}l${f1(-len * 0.36)} ${f1(len)}`;
+    for (let k = 0; k < 2; k++) for (const [x0, y0] of drops) {
+      d += `M${f1(x0 + k * RUN)} ${f1(y0 - k * RISE)}l${f1(-len * 0.36)} ${f1(len)}`;
     }
     s('path', { d, fill: 'none', 'stroke-width': w, 'stroke-linecap': 'round', cls: 'rain-stroke' }, g);
   };
-  rainLayer('rain-b', 46, 9, 2.4);
-  rainLayer('rain-a', 34, 14, 3.4);
+  rainLayer('rain-b', 54, 9, 2.4);
+  rainLayer('rain-a', 40, 14, 3.4);
 
   // glass edge + mullion
   s('rect', { x: G.x, y: G.y, width: G.w, height: G.h, rx: G.r, fill: 'none', stroke: INK, 'stroke-width': 3 }, root);
@@ -238,7 +243,8 @@ function rain() {
   s('path', { d: 'M236 298 v14', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', opacity: 0.45 }, mugG);
 
   // cat (an orange tabby, from behind, watching the rain)
-  const cat = s('g', { cls: 'cat', transform: 'translate(300 320) scale(1.16) translate(-300 -320)' }, root);
+  const catOuter = s('g', { transform: 'translate(300 320) scale(1.16) translate(-300 -320)' }, root);
+  const cat = s('g', { cls: 'cat', role: 'button', tabindex: 0, 'aria-label': 'Pet the cat' }, catOuter);
   const tail = s('g', { cls: 'tail' }, cat);
   inkLine('M318 316 q32 2 30 -24 q-1 -12 -10 -16', '#ffa95e', 8, tail);
   s('path', { d: 'M332 314 l4 -6 M343 300 l6 -3 M345 286 l6 1', stroke: '#e57f2c', 'stroke-width': 3.5, 'stroke-linecap': 'round' }, tail);
@@ -247,11 +253,42 @@ function rain() {
   const ear = s('g', { cls: 'ear' }, cat);
   s('path', { d: 'M310 242 l4 -22 l-17 12z', fill: '#ffa95e', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, ear);
   s('path', { d: 'M310 238 l2 -11 l-8 6z', fill: '#ff9fb0' }, ear);
-  s('path', { d: 'M290 242 l-4 -22 l17 12z', fill: '#ffa95e', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, cat);
-  s('path', { d: 'M290 238 l-2 -11 l8 6z', fill: '#ff9fb0' }, cat);
+  const earL = s('g', { cls: 'ear-l' }, cat);
+  s('path', { d: 'M290 242 l-4 -22 l17 12z', fill: '#ffa95e', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, earL);
+  s('path', { d: 'M290 238 l-2 -11 l8 6z', fill: '#ff9fb0' }, earL);
   s('circle', { cx: 300, cy: 251, r: 20, fill: '#ffa95e', stroke: INK, 'stroke-width': 3.2 }, cat);
   // tabby stripes, brushed
   s('path', { d: 'M292 235 q8 -3 16 0 M290 242 q10 -3 20 0 M284 282 q8 3 10 10 M316 282 q-8 3 -10 10 M282 298 q8 2 11 9 M318 298 q-8 2 -11 9 M300 274 v10', fill: 'none', stroke: '#e57f2c', 'stroke-width': 3.6, 'stroke-linecap': 'round' }, cat);
+
+  // an invisible hit area so a quick tap anywhere on the cat counts
+  s('ellipse', { cx: 300, cy: 286, rx: 38, ry: 56, fill: 'transparent', cls: 'cat-hit' }, cat);
+  let pets = 0;
+  const pet = (e) => {
+    e.stopPropagation(); // the cat's tap is the cat's alone
+    e.preventDefault();
+    pets += 1;
+    if (opts.onPet) opts.onPet(pets);
+    if (reducedMotion()) return;
+    cat.animate([
+      { transform: 'scale(1, 1)' }, { transform: 'scale(1.08, .88)', offset: 0.25 },
+      { transform: 'scale(.95, 1.07)', offset: 0.55 }, { transform: 'scale(1.02, .98)', offset: 0.8 }, { transform: 'scale(1, 1)' },
+    ], { duration: 520, easing: 'ease-out' });
+    ear.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(16deg)', offset: 0.3 }, { transform: 'rotate(-6deg)', offset: 0.6 }, { transform: 'rotate(0)' }], { duration: 420, easing: 'ease-out' });
+    earL.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-12deg)', offset: 0.35 }, { transform: 'rotate(4deg)', offset: 0.65 }, { transform: 'rotate(0)' }], { duration: 440, delay: 60, easing: 'ease-out' });
+    tail.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-22deg)', offset: 0.3 }, { transform: 'rotate(14deg)', offset: 0.65 }, { transform: 'rotate(0)' }], { duration: 700, easing: 'ease-in-out', composite: 'add' });
+    // a little line-drawn heart floats up
+    const hx = 286 + Math.random() * 28;
+    const heart = s('path', { d: 'M0 7 C -9 0 -9 -8 -3.5 -8 C -1.2 -8 0 -6 0 -4.5 C 0 -6 1.2 -8 3.5 -8 C 9 -8 9 0 0 7Z', fill: '#ff9fb0', stroke: INK, 'stroke-width': 2.2, 'stroke-linejoin': 'round' }, root);
+    heart.animate([
+      { transform: `translate(${hx}px, 226px) scale(.3)`, opacity: 0 },
+      { transform: `translate(${hx - 4}px, 208px) scale(1.15)`, opacity: 1, offset: 0.25 },
+      { transform: `translate(${hx + 6}px, 180px) scale(1)`, opacity: 1, offset: 0.7 },
+      { transform: `translate(${hx}px, 160px) scale(.9)`, opacity: 0 },
+    ], { duration: 1100, easing: 'ease-out' }).finished.then(() => heart.remove()).catch(() => heart.remove());
+    setTimeout(() => heart.remove(), 1600);
+  };
+  cat.addEventListener('click', pet);
+  cat.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') pet(e); });
 
   // night: the room dims (not the window); the lamp's light stays on top
   s('path', { cls: 'room-dim', d: `M0 0 H361 V420 H0z M${G.x + G.r} ${G.y} H${G.x + G.w - G.r} a${G.r} ${G.r} 0 0 1 ${G.r} ${G.r} V${G.y + G.h - G.r} a${G.r} ${G.r} 0 0 1 -${G.r} ${G.r} H${G.x + G.r} a${G.r} ${G.r} 0 0 1 -${G.r} -${G.r} V${G.y + G.r} a${G.r} ${G.r} 0 0 1 ${G.r} -${G.r}z`, 'fill-rule': 'evenodd', fill: '#2b1f55' }, root);
@@ -298,8 +335,9 @@ function rain() {
   };
 }
 
-export function createRainScene() {
-  const sc = rain();
+/** opts.onPet(count): called when the cat is tapped (play its sound there). */
+export function createRainScene(opts = {}) {
+  const sc = rain(opts);
   sc.kind = 'rain';
   return sc;
 }

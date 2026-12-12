@@ -13,7 +13,7 @@ import { dayKey } from '../js/date.js';
 import * as P from '../js/model/plan.js';
 import { newCourse, planMove, PlanError } from '../js/model/plan-actions.js';
 import { dayStatus, shouldCelebrate, habitSettled } from '../js/model/day.js';
-import { skyAt, SKY } from '../js/scene-rain.js';
+import { skyAt, SKY, createRainScene } from '../js/scene-rain.js';
 
 const results = [];
 function test(name, fn) {
@@ -388,6 +388,19 @@ test('rain scene sky follows the clock', () => {
   const late = skyAt(new Date(2026, 11, 12, 22, 40));
   eq([late.day, late.night, !!late.sun], [false, 1, false]);
   ok(skyAt(new Date(2026, 11, 12, 18, 0)).dusk === 1, 'sunset is full dusk');
+});
+
+test('rain loops seamlessly: the upper copy is the same drops one tile up', () => {
+  const sc = createRainScene();
+  for (const cls of ['rain-a', 'rain-b']) {
+    const pts = sc.root.querySelector(`.${cls} path`).getAttribute('d').match(/M[-\d.]+ [-\d.]+/g).map((m) => m.slice(1).split(' ').map(Number));
+    const n = pts.length / 2;
+    ok(n > 20, 'enough drops');
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [pts[i], pts[i + n]];
+      ok(Math.abs(b[0] - a[0] - 73) < 0.11 && Math.abs(a[1] - b[1] - 200) < 0.11, `${cls} drop ${i} matches its copy`);
+    }
+  }
 });
 
 export { results };

@@ -7,6 +7,7 @@
 import { h, ico, sheet, field, errorBox, toast } from '../ui.js';
 import { createRainScene } from '../scene-rain.js';
 import * as Rain from '../rain-sound.js';
+import * as SFX from '../sfx.js';
 import * as SE from '../model/sessions.js';
 import { courseLabel } from '../model/courses.js';
 import { formatClock, formatDuration } from '../time.js';
@@ -17,7 +18,7 @@ let overlay = null;
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function getScene() {
-  if (!scene) scene = createRainScene();
+  if (!scene) scene = createRainScene({ onPet: (n) => SFX.play(n % 4 === 0 ? 'purr' : 'meow') }); // every 4th pet: a purr
   return scene;
 }
 
