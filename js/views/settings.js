@@ -1,0 +1,165 @@
+// Settings: account, term, day start, imports (read-only on the old apps) and backup.
+
+import { h, sheet, field, select, toast, pickFile, download, closeSheet } from '../ui.js';
+import { parseCoursesCsv, ImportError } from '../import/csv.js';
+import { parseDersZamani, resolveDersZamani, parseXChain } from '../import/backups.js';
+import { mergeCourses, courseLabel } from '../model/courses.js';
+import { TERM_IDS, termName, termRange } from '../terms.js';
+import { formatShort } from '../date.js';
+import { exportAll } from '../store.js';
+import { formatDuration } from '../time.js';
+import { sessionMs } from '../model/sessions.js';
+
+export function openSettings(ctx) {
+  const st = ctx.store.state;
+  const s = st.settings;
+  sheet('Settings', () => {
+    const r = termRange(s.currentTerm, s.currentTerm, Date.now());
+    const term = select(TERM_IDS.map((id) => ({ value: id, label: `${id} · ${termName(id)}` })), s.currentTerm, {
+      onchange: (e) => ctx.store.patchSettings({ currentTerm: e.target.value }).then(() => openSettings(ctx)),
+    });
+    const dayStart = select([0, 1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: n === 0 ? 'Midnight' : `${String(n).padStart(2, '0')}:00` })), String(s.dayStartHour), {
+      onchange: (e) => ctx.store.patchSettings({ dayStartHour: Number(e.target.value) }),
+    });
+    const imp = s.imports || {};
+    const when = (k) => (imp[k] ? ` · last ${new Date(imp[k]).toLocaleDateString()}` : '');
+    return [
+      h('div', { class: 'card' },
+        h('div', { class: 'row-between' }, h('b', {}, 'Account'),
+          h('span', { class: `mode-pill${ctx.mode === 'firebase' ? ' cloud' : ''}` }, ctx.mode === 'firebase' ? 'Synced' : 'This device only')),
+        ctx.user ? h('p', { class: 'small muted' }, `Signed in as ${ctx.user.email || 'you'} (your Ders Zamanı account). Everything syncs to your other devices.`)
+          : h('p', { class: 'small muted' }, 'Firebase is not set up, so data stays in this browser.'),
+        ctx.user ? h('button', { class: 'ghost-btn', type: 'button', onclick: () => ctx.signOut() }, 'Sign out') : null),
+      ctx.mode === 'firebase' ? dersZamaniCard(ctx) : null,
+
+      field('Current term', term, h('span', { class: 'hint' }, r ? `${formatShort(r.start)} – ${formatShort(r.end)} ${r.end.slice(0, 4)}` : '')),
+      field('A day ends at', dayStart, h('span', { class: 'hint' }, 'Late-night study before this time counts for the day before.')),
+
+      h('div', { class: 'section-title' }, 'Bring in your data'),
+      h('p', { class: 'small muted' }, 'Reads the files only. Course Planner, Ders Zamanı and X stay exactly as they are.'),
+      h('button', { class: 'primary-btn', type: 'button', onclick: () => importCourses(ctx) }, `Import courses.csv${when('courses')}`),
+      ctx.mode === 'firebase' ? null : h('button', { class: 'ghost-btn', type: 'button', onclick: () => importDersZamani(ctx) }, `Import Ders Zamanı backup${when('dersZamani')}`),
+      h('button', { class: 'ghost-btn', type: 'button', onclick: () => importX(ctx) }, `Import X backup${when('x')}`),
+      h('p', { class: 'hint' }, 'Re-importing courses.csv later updates credits, instructors and grades. It never deletes sessions or deadlines.'),
+
+      h('div', { class: 'section-title' }, 'Backup'),
+      h('button', { class: 'secondary-btn', type: 'button', onclick: () => {
+        download(`semester-os-backup-${new Date().toISOString().slice(0, 10)}.json`, exportAll(ctx.store.state));
+        ctx.store.patchSettings({ lastBackupAt: Date.now() });
+      } }, 'Download a JSON backup'),
+      h('p', { class: 'about small muted' }, `Semester OS ${ctx.version} · `, ctx.mode === 'firebase' ? 'data in your private Firebase project' : 'data in this browser'),
+    ];
+  });
+}
+
+/** Live link to Ders Zamanı: how many sessions arrive, and pickers for courses it can't match. */
+function dersZamaniCard(ctx) {
+  const st = ctx.store.state;
+  const dz = st.dersZamani;
+  const options = [...st.courses.values()].sort((a, b) => a.key.localeCompare(b.key))
+    .map((c) => ({ value: c.key, label: `${courseLabel(c)} · ${c.term}` }));
+  const total = dz.ready.reduce((a, s) => a + sessionMs(s), 0);
+  const setLink = async (id, value) => {
+    const links = { ...(st.settings.dzLinks || {}) };
+    if (value) links[id] = value; else delete links[id];
+    await ctx.store.patchSettings({ dzLinks: links });
+    setTimeout(() => openSettings(ctx), 60); // let the local write echo back first
+  };
+  return h('div', { class: 'card' },
+    h('div', { class: 'row-between' }, h('b', {}, 'Ders Zamanı'), h('span', { class: `mode-pill${dz.ok ? ' cloud' : ''}` }, dz.ok ? 'Live' : 'No data')),
+    dz.ok
+      ? h('p', { class: 'small muted' }, `${dz.ready.length} study sessions (${formatDuration(total)}) come in live. Semester OS only reads them; Ders Zamanı stays as it is.`)
+      : h('p', { class: 'small muted' }, 'No Ders Zamanı data found for this account yet.'),
+    dz.unmatched.length ? h('div', {},
+      h('p', { class: 'small' }, h('b', {}, 'Which course is this? '), 'These Ders Zamanı courses didn’t match one from courses.csv.'),
+      h('div', { class: 'link-list' }, dz.unmatched.map((u) => h('label', {}, `${u.name} · ${u.count} session${u.count === 1 ? '' : 's'}`,
+        select([{ value: '', label: 'Choose…' }, { value: 'skip', label: 'Ignore these sessions' }, ...options], '', {
+          onchange: (e) => setLink(u.dzId, e.target.value),
+        }))))) : null,
+    Object.keys(st.settings.dzLinks || {}).length ? h('button', { class: 'link-btn', type: 'button', onclick: async () => { await ctx.store.patchSettings({ dzLinks: {} }); setTimeout(() => openSettings(ctx), 60); } }, 'Reset course links') : null);
+}
+
+function showError(e) {
+  toast(e instanceof ImportError ? e.message : 'That file could not be read.');
+  if (!(e instanceof ImportError)) console.error(e);
+}
+
+async function importCourses(ctx) {
+  const f = await pickFile('.csv,text/csv');
+  if (!f) return;
+  let parsed;
+  try { parsed = parseCoursesCsv(f.text); } catch (e) { showError(e); return; }
+  const st = ctx.store.state;
+  const merge = mergeCourses(st.courses, parsed.courses, Date.now());
+  const termFromCsv = parsed.settings.currentSemId;
+  sheet('Import courses.csv', (close) => [
+    h('ul', { class: 'summary-list' },
+      h('li', {}, `${parsed.courses.length} courses in the file`),
+      h('li', {}, `${merge.added} new · ${merge.updated} updated · ${merge.unchanged} unchanged`),
+      termFromCsv ? h('li', {}, `Current term in Course Planner: ${termFromCsv} (${termName(termFromCsv)})`) : null,
+      parsed.warnings.map((w) => h('li', {}, w))),
+    h('div', { class: 'actions' },
+      h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+        if (merge.writes.length) await ctx.store.putMany('courses', merge.writes);
+        await ctx.store.patchSettings({ ...(termFromCsv ? { currentTerm: termFromCsv } : {}), imports: { ...(st.settings.imports || {}), courses: Date.now() } });
+        close();
+        toast(`Courses imported ✨ ${merge.added + merge.updated} changed.`);
+      } }, 'Import'),
+      h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+  ]);
+}
+
+async function importDersZamani(ctx) {
+  const st = ctx.store.state;
+  if (!st.courses.size) { toast('Import courses.csv first, so sessions can find their courses.'); return; }
+  const f = await pickFile('.json,application/json');
+  if (!f) return;
+  let parsed;
+  try { parsed = parseDersZamani(f.text, { currentTerm: st.settings.currentTerm, dayStartHour: st.settings.dayStartHour }); } catch (e) { showError(e); return; }
+  const links = {};
+  const options = [...st.courses.values()].sort((a, b) => a.key.localeCompare(b.key))
+    .map((c) => ({ value: c.key, label: `${courseLabel(c)} · ${c.term}` }));
+  const show = () => {
+    const res = resolveDersZamani(parsed, st.courses, links, Date.now());
+    const total = res.ready.reduce((a, s) => a + sessionMs(s), 0);
+    sheet('Import Ders Zamanı', (close) => [
+      h('ul', { class: 'summary-list' },
+        h('li', {}, `${res.ready.length} sessions ready (${formatDuration(total)})`),
+        parsed.warnings.map((w) => h('li', {}, w))),
+      res.unmatched.length ? h('div', {},
+        h('p', { class: 'small' }, h('b', {}, 'Link these courses: '), 'their name or dates didn’t match a course from courses.csv.'),
+        h('div', { class: 'link-list' }, res.unmatched.map((u) => h('label', {}, `${u.name} · ${u.count} session${u.count === 1 ? '' : 's'}`,
+          select([{ value: '', label: 'Choose…' }, { value: 'skip', label: 'Skip these sessions' }, ...options], links[u.dzId] || '', {
+            onchange: (e) => { links[u.dzId] = e.target.value || undefined; show(); },
+          }))))) : null,
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary-btn', type: 'button', disabled: res.unmatched.length > 0 || !res.ready.length, onclick: async () => {
+          await ctx.store.putMany('sessions', res.ready);
+          await ctx.store.patchSettings({ imports: { ...(st.settings.imports || {}), dersZamani: Date.now() } });
+          close();
+          toast(`${res.ready.length} sessions imported ✨`);
+        } }, res.unmatched.length ? `Link ${res.unmatched.length} more to import` : 'Import'),
+        h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+    ]);
+  };
+  show();
+}
+
+async function importX(ctx) {
+  const f = await pickFile('.json,application/json');
+  if (!f) return;
+  let parsed;
+  try { parsed = parseXChain(f.text); } catch (e) { showError(e); return; }
+  sheet('Import X', (close) => [
+    h('ul', { class: 'summary-list' }, parsed.habits.map((x) => h('li', {}, `${x.name} · ${Object.keys(x.marks).length} marked days`)), parsed.warnings.map((w) => h('li', {}, w))),
+    h('p', { class: 'small muted' }, 'Importing again replaces these chains with the backup’s version.'),
+    h('div', { class: 'actions' },
+      h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+        await ctx.store.putMany('habits', parsed.habits);
+        await ctx.store.patchSettings({ imports: { ...(ctx.store.state.settings.imports || {}), x: Date.now() } });
+        closeSheet();
+        toast(`${parsed.habits.length} chains imported ✨`);
+      } }, 'Import'),
+      h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+  ]);
+}

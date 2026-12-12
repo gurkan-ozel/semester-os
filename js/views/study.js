@@ -1,0 +1,178 @@
+// Study: the timer (only this term's courses), manual entries, totals and recent sessions.
+
+import { h, ico, sheet, field, errorBox, toast, confirmSheet, select } from '../ui.js';
+import { courseLabel, courseShort } from '../model/courses.js';
+import * as SE from '../model/sessions.js';
+import { formatClock, formatDuration, parseHHMM, hours1 } from '../time.js';
+import { newId } from '../store.js';
+import { termRange, termName } from '../terms.js';
+import { squash, burst, center } from '../anim.js';
+import { currentCourses, sessionsOf, today, courseSelect, openDeadlines, sessionRowText, emptyState, sectionTitle, courseColor } from './common.js';
+
+// ---------- timer actions (used by Today too) ----------
+
+export async function startStudy(ctx, courseKey, deadlineId = null) {
+  await ctx.store.patchSettings({ active: SE.startTimer(courseKey, deadlineId, Date.now()) });
+}
+
+export async function stopStudy(ctx, btn) {
+  const { store } = ctx;
+  const active = store.state.settings.active;
+  if (!active) return;
+  const s = SE.stopTimer(active, Date.now(), newId());
+  if (s) await store.put('sessions', s); // save first, then clear the timer
+  await store.patchSettings({ active: null });
+  if (!s) { toast('Under a minute, so nothing was saved.'); return; }
+  if (btn) { const p = center(btn); burst(p.x, p.y, { color: courseColor(store.state, s.courseKey) }); }
+  toast(`Saved ${formatDuration(SE.sessionMs(s))} of ${courseShort(store.state.courses.get(s.courseKey), s.courseKey)} ✨`);
+}
+
+export function timerCard(ctx, { compact = false } = {}) {
+  const { store } = ctx;
+  const st = store.state;
+  const a = st.settings.active;
+  const c = st.courses.get(a.courseKey);
+  const running = a.runningSince != null;
+  const clock = h('div', { class: `timer-clock${running ? '' : ' paused'}`, 'data-clock': '' }, formatClock(SE.timerElapsed(a, Date.now())));
+  const deadlines = openDeadlines(st, a.courseKey);
+  const working = deadlines.length ? select(
+    [{ value: '', label: 'Not linked to a deadline' }, ...deadlines.map((d) => ({ value: d.id, label: `Working on: ${d.title}` }))],
+    a.deadlineId || '',
+    { 'aria-label': 'Deadline this session counts toward', onchange: (e) => store.patchSettings({ active: { ...st.settings.active, deadlineId: e.target.value || null } }) },
+  ) : null;
+  const stopBtn = h('button', { class: 'primary-btn', type: 'button', onclick: (e) => stopStudy(ctx, e.currentTarget) }, ico('stop', { size: 20 }), 'Stop & save');
+  return h('div', { class: 'card timer-card', style: { '--c': courseColor(st, a.courseKey) } },
+    h('div', { class: 'eyebrow' }, running ? 'Studying now' : 'Paused'),
+    h('div', { class: 'timer-course' }, courseLabel(c)),
+    clock,
+    compact ? null : h('div', { style: { marginBottom: '12px' } }, working),
+    h('div', { class: 'btn-row' },
+      running
+        ? h('button', { class: 'secondary-btn', type: 'button', onclick: (e) => { squash(e.currentTarget); store.patchSettings({ active: SE.pauseTimer(a, Date.now()) }); } }, ico('pause', { size: 20 }), 'Pause')
+        : h('button', { class: 'secondary-btn', type: 'button', onclick: () => store.patchSettings({ active: SE.resumeTimer(a, Date.now()) }) }, ico('play', { size: 20 }), 'Resume'),
+      stopBtn),
+    compact ? null : h('button', { class: 'link-btn', type: 'button', onclick: () => confirmSheet('Discard this session?', 'The time on the clock will not be saved.', 'Discard', () => store.patchSettings({ active: null }), { danger: true }) }, 'Discard'),
+  );
+}
+
+// ---------- the Study tab ----------
+
+export function renderStudy(ctx) {
+  const { store } = ctx;
+  const st = store.state;
+  const now = Date.now();
+  const courses = currentCourses(st);
+  const out = [h('header', { class: 'top plain' }, h('h1', {}, 'Study'))];
+
+  if (!courses.length) {
+    out.push(emptyState('No courses yet', `Import your courses.csv in Settings so the timer knows this term's courses (${termName(st.settings.currentTerm)}).`,
+      h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings')));
+    return out;
+  }
+
+  if (st.settings.active) out.push(timerCard(ctx));
+  else {
+    out.push(h('div', { class: 'section-title' }, 'Tap a course to start'));
+    out.push(h('div', { class: 'course-picks' }, courses.map((c) => {
+      const next = openDeadlines(st, c.key)[0];
+      return h('button', { class: 'course-pick', type: 'button', style: { '--c': c.color }, onclick: (e) => { squash(e.currentTarget); startStudy(ctx, c.key); } },
+        h('span', { class: 'dot' }),
+        h('span', { class: 'cp-main' }, courseLabel(c), next ? h('span', { class: 'cp-sub' }, `Next: ${next.title}`) : null),
+        ico('play', { size: 22 }));
+    })));
+  }
+  out.push(h('button', { class: 'add-btn', type: 'button', onclick: () => manualSheet(ctx) }, h('span', { class: 'add-plus' }, '+'), 'Add time by hand'));
+
+  // totals
+  const sessions = sessionsOf(st);
+  const week = SE.totalsByCourse(sessions, SE.weekRange(today(st, now), st.settings.dayStartHour));
+  const tr = termRange(st.settings.currentTerm, st.settings.currentTerm, now);
+  const term = SE.totalsByCourse(sessions, tr ? SE.dayRange(tr.start, tr.end, st.settings.dayStartHour) : null);
+  const maxWeek = Math.max(1, ...courses.map((c) => week.get(c.key) || 0));
+  const weekTotal = courses.reduce((a, c) => a + (week.get(c.key) || 0), 0);
+  out.push(sectionTitle('This week', h('span', { class: 'muted small' }, `${hours1(weekTotal)} h`)));
+  out.push(h('div', { class: 'card' }, courses.map((c) => h('div', { style: { '--c': c.color, marginBottom: '10px' } },
+    h('div', { class: 'row-between small' }, h('b', {}, courseShort(c)), h('span', { class: 'muted' }, `${formatDuration(week.get(c.key) || 0)} · term ${hours1(term.get(c.key) || 0)} h`)),
+    h('div', { class: 'bar' }, h('i', { style: { width: `${((week.get(c.key) || 0) / maxWeek) * 100}%` } }))))));
+
+  // recent
+  const recent = sessions.sort((a, b) => SE.sessionStart(b) - SE.sessionStart(a)).slice(0, 15);
+  if (recent.length) {
+    out.push(h('div', { class: 'section-title' }, 'Recent sessions'));
+    out.push(h('div', { class: 'list' }, recent.map((s) => h('button', { class: 'row', type: 'button', style: { '--c': courseColor(st, s.courseKey) }, onclick: () => editSessionSheet(ctx, s) },
+      h('span', { class: 'dot' }),
+      h('span', { class: 'r-main' },
+        h('div', { class: 'r-title' }, courseShort(st.courses.get(s.courseKey), s.courseKey)),
+        h('div', { class: 'r-sub' }, sessionRowText(s), s.deadlineId && st.deadlines.get(s.deadlineId) ? ` · ${st.deadlines.get(s.deadlineId).title}` : '', s.live ? ' · Ders Zamanı' : s.source === 'import' ? ' · imported' : '')),
+      h('span', { class: 'r-side' }, formatDuration(SE.sessionMs(s)))))));
+  }
+  return out;
+}
+
+function deadlinePicker(st, courseKey, value) {
+  const list = openDeadlines(st, courseKey);
+  const cur = value && st.deadlines.get(value);
+  const opts = [{ value: '', label: 'Not linked' }, ...list.map((d) => ({ value: d.id, label: d.title }))];
+  if (cur && !list.includes(cur)) opts.push({ value: cur.id, label: cur.title });
+  return select(opts, value || '');
+}
+
+function manualSheet(ctx) {
+  const st = ctx.store.state;
+  const now = Date.now();
+  sheet('Add time by hand', (close) => {
+    const err = errorBox();
+    const course = courseSelect(st, currentCourses(st)[0] && currentCourses(st)[0].key);
+    const dlWrap = h('div', {});
+    const refreshDl = () => { dlWrap.replaceChildren(field('Counts toward (optional)', deadlinePicker(st, course.value, ''))); };
+    course.addEventListener('change', refreshDl);
+    refreshDl();
+    const day = h('input', { class: 'input', type: 'date', value: today(st, now) });
+    const start = h('input', { class: 'input', type: 'time', value: '14:00' });
+    const mins = h('input', { class: 'input', type: 'number', min: '1', max: '960', inputmode: 'numeric', value: '60' });
+    return [
+      field('Course', course), dlWrap,
+      h('div', { class: 'grid2' }, field('Day', day), field('Start', start)),
+      field('Minutes', mins), err,
+      h('div', { class: 'actions' }, h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+        const s = SE.manualSession({ id: newId(), courseKey: course.value, deadlineId: dlWrap.querySelector('select').value || null,
+          day: day.value, startMin: parseHHMM(start.value) ?? 0, minutes: Number(mins.value), now: Date.now() });
+        if (!course.value) return err.show('Pick a course.');
+        if (!s || !day.value) return err.show('Check the day and minutes (1 to 960).');
+        await ctx.store.put('sessions', s);
+        close();
+        toast(`Added ${formatDuration(SE.sessionMs(s))}.`);
+      } }, 'Add'), h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+    ];
+  });
+}
+
+function editSessionSheet(ctx, s) {
+  const st = ctx.store.state;
+  if (s.live) {
+    sheet('Session from Ders Zamanı', (close) => [
+      h('p', { class: 'muted' }, `${courseLabel(st.courses.get(s.courseKey))} · ${sessionRowText(s)} · ${formatDuration(SE.sessionMs(s))}`),
+      h('p', {}, 'This comes live from Ders Zamanı, so Semester OS only reads it. To change or delete it, use Ders Zamanı.'),
+      h('div', { class: 'actions' }, h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'OK')),
+    ]);
+    return;
+  }
+  sheet('Session', (close) => {
+    const course = courseSelect(st, s.courseKey);
+    const dlWrap = h('div', {});
+    const refreshDl = (keep) => dlWrap.replaceChildren(field('Counts toward', deadlinePicker(st, course.value, keep ? s.deadlineId : '')));
+    course.addEventListener('change', () => refreshDl(false));
+    refreshDl(true);
+    return [
+      h('p', { class: 'muted' }, `${sessionRowText(s)} · ${formatDuration(SE.sessionMs(s))}`),
+      field('Course', course), dlWrap,
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+          await ctx.store.put('sessions', { ...s, courseKey: course.value, deadlineId: dlWrap.querySelector('select').value || null, updatedAt: Date.now() });
+          close();
+        } }, 'Save'),
+        h('button', { class: 'danger-btn', type: 'button', onclick: () => confirmSheet('Delete this session?', 'Chains it ticked will update too.', 'Delete', () => ctx.store.remove('sessions', s.id), { danger: true }) }, 'Delete'),
+        h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+    ];
+  });
+}

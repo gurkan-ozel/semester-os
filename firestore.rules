@@ -1,0 +1,15 @@
+rules_version = '2';
+// Published to the Firebase project "ders-zamani" (shared with Ders Zamanı).
+// Each user can only read or write their own data. Everything else is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Ders Zamanı: one document per user (unchanged). Semester OS only reads it.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Semester OS: everything under semester/{uid}/… belongs to that user only
+    match /semester/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

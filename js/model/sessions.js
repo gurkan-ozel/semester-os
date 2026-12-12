@@ -1,0 +1,113 @@
+// Study sessions and the running timer. A session is a list of [start, end) segments
+// (pauses are gaps), like Ders Zamanı.
+
+import { dayKey, addDays, mondayOf } from '../date.js';
+import { MINUTE, HOUR, overlap } from '../time.js';
+
+export const MAX_SEGMENT = 16 * HOUR;
+
+/** Local timestamp at which a logical day starts (e.g. 04:00). */
+export function dayStartTs(key, startHour) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, startHour).getTime();
+}
+
+/** [start, end) of the logical days from key a to key b inclusive. */
+export function dayRange(a, b, startHour) {
+  return { start: dayStartTs(a, startHour), end: dayStartTs(addDays(b, 1), startHour) };
+}
+
+export function weekRange(todayKey, startHour) {
+  const mon = mondayOf(todayKey);
+  return dayRange(mon, addDays(mon, 6), startHour);
+}
+
+export function sessionMs(s, range) {
+  let sum = 0;
+  for (const g of s.segments || []) sum += range ? overlap(g, range) : Math.max(0, g.end - g.start);
+  return sum;
+}
+
+/** Total ms per course key in a range (or all time without one). */
+export function totalsByCourse(sessions, range) {
+  const map = new Map();
+  for (const s of sessions) {
+    const v = sessionMs(s, range);
+    if (v > 0) map.set(s.courseKey, (map.get(s.courseKey) || 0) + v);
+  }
+  return map;
+}
+
+/** Map of logical day key → ms, splitting segments that cross the day boundary. */
+export function msByDay(sessions, startHour, filter = () => true) {
+  const map = new Map();
+  for (const s of sessions) {
+    if (!filter(s)) continue;
+    for (const g of s.segments || []) {
+      let t = g.start;
+      while (t < g.end) {
+        const k = dayKey(t, startHour);
+        const end = Math.min(g.end, dayStartTs(addDays(k, 1), startHour));
+        map.set(k, (map.get(k) || 0) + (end - t));
+        t = end;
+      }
+    }
+  }
+  return map;
+}
+
+// ---------- Running timer (stored in settings so another device sees it) ----------
+
+export function startTimer(courseKey, deadlineId, now) {
+  return { courseKey, deadlineId: deadlineId || null, segments: [], runningSince: now };
+}
+
+export function pauseTimer(active, now) {
+  if (!active || active.runningSince == null) return active;
+  const segs = active.segments.slice();
+  if (now > active.runningSince) segs.push({ start: active.runningSince, end: now });
+  return { ...active, segments: segs, runningSince: null };
+}
+
+export function resumeTimer(active, now) {
+  if (!active || active.runningSince != null) return active;
+  return { ...active, runningSince: now };
+}
+
+export function timerSegments(active, now) {
+  if (!active) return [];
+  const segs = active.segments.slice();
+  if (active.runningSince != null && now > active.runningSince) segs.push({ start: active.runningSince, end: now });
+  return segs;
+}
+
+export function timerElapsed(active, now) {
+  return timerSegments(active, now).reduce((a, g) => a + (g.end - g.start), 0);
+}
+
+/** Turns the timer into a session, or null if it ran under a minute. */
+export function stopTimer(active, now, id) {
+  const segments = timerSegments(active, now).filter((g) => g.end - g.start > 0);
+  const total = segments.reduce((a, g) => a + (g.end - g.start), 0);
+  if (total < MINUTE) return null;
+  return {
+    id, courseKey: active.courseKey, deadlineId: active.deadlineId || null,
+    segments, source: 'timer', createdAt: now, updatedAt: now,
+  };
+}
+
+/** A manual entry: date key + start "HH:MM" + minutes. */
+export function manualSession({ id, courseKey, deadlineId, day, startMin, minutes, now }) {
+  const [y, m, d] = day.split('-').map(Number);
+  const start = new Date(y, m - 1, d, Math.floor(startMin / 60), startMin % 60).getTime();
+  const end = start + Math.round(minutes) * MINUTE;
+  if (!(minutes > 0) || end - start > MAX_SEGMENT) return null;
+  return {
+    id, courseKey, deadlineId: deadlineId || null, segments: [{ start, end }],
+    source: 'manual', createdAt: now, updatedAt: now,
+  };
+}
+
+export function sessionStart(s) {
+  return s.segments && s.segments.length ? s.segments[0].start : 0;
+}

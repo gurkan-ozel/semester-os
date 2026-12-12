@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Semester OS — unit tests</title>
+<style>
+  body { font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 20px; }
+  .ok { color: #1d9a52; } .fail { color: #e0445a; font-weight: 600; }
+  #summary { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<div id="summary">Running…</div>
+<ol id="list"></ol>
+<script type="module">
+  import { results } from './unit.test.js';
+  const list = document.getElementById('list');
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.className = r.ok ? 'ok' : 'fail';
+    li.textContent = r.ok ? `✔ ${r.name}` : `✘ ${r.name} — ${r.err}`;
+    list.append(li);
+  }
+  const failed = results.filter((r) => !r.ok).length;
+  const s = document.getElementById('summary');
+  s.textContent = failed ? `${failed} of ${results.length} FAILED` : `All ${results.length} tests passed`;
+  s.className = failed ? 'fail' : 'ok';
+  window.__results = { total: results.length, failed, failures: results.filter((r) => !r.ok) };
+</script>
+</body>
+</html>
