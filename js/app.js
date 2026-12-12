@@ -10,21 +10,27 @@ import { semLogo } from './icons.js';
 import { renderToday } from './views/today.js';
 import { renderStudy } from './views/study.js';
 import { renderDeadlines } from './views/deadlines.js';
-import { renderCourses } from './views/courses.js';
+import { renderPlanner } from './views/planner.js';
+import { renderChains } from './views/habits.js';
 import { openSettings } from './views/settings.js';
+import { tickScene, renderOverlay, isFocusOpen } from './views/focus.js';
+import { pauseStudy, resumeStudy, stopStudy } from './views/study.js';
+import * as Rain from './rain-sound.js';
 
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.1.0';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'sparkle', render: renderToday },
   { id: 'study', label: 'Study', icon: 'timer', render: renderStudy },
   { id: 'deadlines', label: 'Deadlines', icon: 'cal', render: renderDeadlines },
-  { id: 'courses', label: 'Courses', icon: 'book', render: renderCourses },
+  { id: 'planner', label: 'Planner', icon: 'book', render: renderPlanner },
+  { id: 'chains', label: 'Chains', icon: 'chain', render: renderChains },
 ];
 
 const main = document.getElementById('app');
 const tabbar = document.getElementById('tabbar');
 
+const pendingAfter = [];
 const ctx = {
   version: APP_VERSION,
   store: null,
@@ -33,12 +39,16 @@ const ctx = {
   tab: 'today',
   go(tab) { location.hash = tab; },
   render,
+  /** Runs fn once, right after the next render (for animations on freshly built elements). */
+  afterRender(fn) { pendingAfter.push(fn); },
   openSettings: () => openSettings(ctx),
+  study: { pause: () => pauseStudy(ctx), resume: () => resumeStudy(ctx), stop: (btn) => stopStudy(ctx, btn) },
   async signOut() { closeSheet(); await signOut(); },
 };
 
 function tabFromHash() {
-  const id = location.hash.slice(1);
+  let id = location.hash.slice(1);
+  if (id === 'courses') id = 'planner'; // old link
   return TABS.some((t) => t.id === id) ? id : 'today';
 }
 
@@ -52,10 +62,19 @@ function render() {
     onclick: () => { if (t.id === ctx.tab) window.scrollTo({ top: 0, behavior: 'smooth' }); else { ctx.go(t.id); window.scrollTo(0, 0); } } },
   h('span', { class: 'ti' }, ico(t.icon, { size: 24 })), t.label)));
   tick();
+  if (isFocusOpen()) renderOverlay(ctx);
+  const fns = pendingAfter.splice(0);
+  if (fns.length) requestAnimationFrame(() => fns.forEach((f) => { try { f(); } catch (e) { console.error(e); } }));
 }
 
 /** Updates running clocks without re-rendering the page. */
 function tick() {
+  if (ctx.store && ctx.store.state.ready) {
+    // the timer may have been paused or stopped on another device
+    const a = ctx.store.state.settings.active;
+    if (Rain.isPlaying() && !(a && a.runningSince != null)) Rain.stop();
+    tickScene(ctx.store.state);
+  }
   const a = ctx.store && ctx.store.state.settings.active;
   if (!a) return;
   const text = formatClock(timerElapsed(a, Date.now()));
@@ -98,7 +117,9 @@ function signInScreen(error) {
 
 async function boot() {
   main.replaceChildren(h('div', { class: 'signin' }, h('div', { class: 'empty-art' }, semLogo(96))));
-  if (!isConfigured()) {
+  // ?local on localhost = a throwaway device-only copy for testing (never touches Firebase)
+  const devLocal = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('local');
+  if (!isConfigured() || devLocal) {
     await useStore(localBackend());
     return;
   }
@@ -115,7 +136,7 @@ async function boot() {
   }
 }
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 setInterval(() => { if (!document.hidden && !document.querySelector('.sheet')) render(); }, 60000);
 

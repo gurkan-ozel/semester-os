@@ -3,7 +3,7 @@
 import { h, sheet, field, select, toast, pickFile, download, closeSheet } from '../ui.js';
 import { parseCoursesCsv, ImportError } from '../import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain } from '../import/backups.js';
-import { mergeCourses, courseLabel } from '../model/courses.js';
+import { mergeCourses, courseLabel, poolDocs } from '../model/courses.js';
 import { TERM_IDS, termName, termRange } from '../terms.js';
 import { formatShort } from '../date.js';
 import { exportAll } from '../store.js';
@@ -40,7 +40,7 @@ export function openSettings(ctx) {
       h('button', { class: 'primary-btn', type: 'button', onclick: () => importCourses(ctx) }, `Import courses.csv${when('courses')}`),
       ctx.mode === 'firebase' ? null : h('button', { class: 'ghost-btn', type: 'button', onclick: () => importDersZamani(ctx) }, `Import Ders Zamanı backup${when('dersZamani')}`),
       h('button', { class: 'ghost-btn', type: 'button', onclick: () => importX(ctx) }, `Import X backup${when('x')}`),
-      h('p', { class: 'hint' }, 'Re-importing courses.csv later updates credits, instructors and grades. It never deletes sessions or deadlines.'),
+      h('p', { class: 'hint' }, 'Re-importing asks whether your Planner changes or the file wins. It never deletes anything.'),
 
       h('div', { class: 'section-title' }, 'Backup'),
       h('button', { class: 'secondary-btn', type: 'button', onclick: () => {
@@ -90,23 +90,49 @@ async function importCourses(ctx) {
   let parsed;
   try { parsed = parseCoursesCsv(f.text); } catch (e) { showError(e); return; }
   const st = ctx.store.state;
-  const merge = mergeCourses(st.courses, parsed.courses, Date.now());
   const termFromCsv = parsed.settings.currentSemId;
-  sheet('Import courses.csv', (close) => [
-    h('ul', { class: 'summary-list' },
-      h('li', {}, `${parsed.courses.length} courses in the file`),
-      h('li', {}, `${merge.added} new · ${merge.updated} updated · ${merge.unchanged} unchanged`),
-      termFromCsv ? h('li', {}, `Current term in Course Planner: ${termFromCsv} (${termName(termFromCsv)})`) : null,
-      parsed.warnings.map((w) => h('li', {}, w))),
-    h('div', { class: 'actions' },
-      h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
-        if (merge.writes.length) await ctx.store.putMany('courses', merge.writes);
-        await ctx.store.patchSettings({ ...(termFromCsv ? { currentTerm: termFromCsv } : {}), imports: { ...(st.settings.imports || {}), courses: Date.now() } });
-        close();
-        toast(`Courses imported ✨ ${merge.added + merge.updated} changed.`);
-      } }, 'Import'),
-      h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
-  ]);
+  // With a plan already here, the safe default keeps Planner edits and only fills blanks.
+  let mode = st.courses.size ? 'fill' : 'csv';
+  sheet('Import courses.csv', (close) => {
+    const body = h('div', {});
+    const draw = () => {
+      const merge = mergeCourses(st.courses, parsed.courses, Date.now(), { mode });
+      const pools = poolDocs(parsed.pools, st.pools, Date.now(), { mode });
+      body.replaceChildren(...[
+        st.courses.size ? h('div', { class: 'segmented two' },
+          h('button', { type: 'button', 'aria-pressed': String(mode === 'fill'), onclick: () => { mode = 'fill'; draw(); } }, 'Keep my Planner changes'),
+          h('button', { type: 'button', 'aria-pressed': String(mode === 'csv'), onclick: () => { mode = 'csv'; draw(); } }, 'Use the CSV’s values')) : null,
+        st.courses.size ? h('p', { class: 'hint' }, mode === 'fill'
+          ? 'Adds new courses and fills only empty fields. Grades, credits and pools you changed here stay. (A course you deleted or moved here may come back from the file.)'
+          : 'The file wins: credits, grades and flags follow courses.csv and its pools replace yours. Nothing is deleted.') : null,
+        h('ul', { class: 'summary-list' },
+          h('li', {}, `${parsed.courses.length} courses in the file`),
+          h('li', {}, `${merge.added} new · ${merge.updated} updated · ${merge.unchanged} unchanged`),
+          termFromCsv ? h('li', {}, `Current term in Course Planner: ${termFromCsv} (${termName(termFromCsv)})`) : null,
+          parsed.pools.length ? h('li', {}, `${pools.length} of ${parsed.pools.length} requirement pool${parsed.pools.length === 1 ? '' : 's'} will be written`) : null,
+          parsed.warnings.map((w) => h('li', {}, w))),
+        h('div', { class: 'actions' },
+          h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+            if (merge.writes.length) await ctx.store.putMany('courses', merge.writes);
+            if (pools.length) await ctx.store.putMany('pools', pools);
+            const ps = parsed.settings;
+            const keep = mode === 'fill' && st.courses.size;
+            await ctx.store.patchSettings({
+              ...(termFromCsv && !keep ? { currentTerm: termFromCsv } : {}),
+              ...(ps.target != null && !keep ? { target: ps.target } : {}),
+              ...(ps.gradCredits != null && !keep ? { gradCredits: ps.gradCredits } : {}),
+              ...(ps.fifthYear != null && !keep ? { fifthYear: ps.fifthYear } : {}),
+              imports: { ...(st.settings.imports || {}), courses: Date.now() },
+            });
+            close();
+            toast(`Courses imported ✨ ${merge.added + merge.updated} changed.`);
+          } }, 'Import'),
+          h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+      ].filter(Boolean));
+    };
+    draw();
+    return [body];
+  });
 }
 
 async function importDersZamani(ctx) {

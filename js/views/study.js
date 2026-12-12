@@ -7,18 +7,36 @@ import { formatClock, formatDuration, parseHHMM, hours1 } from '../time.js';
 import { newId } from '../store.js';
 import { termRange, termName } from '../terms.js';
 import { squash, burst, center } from '../anim.js';
+import * as Rain from '../rain-sound.js';
+import { sceneCard, isFocusOpen } from './focus.js';
 import { currentCourses, sessionsOf, today, courseSelect, openDeadlines, sessionRowText, emptyState, sectionTitle, courseColor } from './common.js';
 
 // ---------- timer actions (used by Today too) ----------
 
 export async function startStudy(ctx, courseKey, deadlineId = null) {
+  if (Rain.isOn()) Rain.play(); // inside the tap, as iOS requires
   await ctx.store.patchSettings({ active: SE.startTimer(courseKey, deadlineId, Date.now()) });
+}
+
+export async function pauseStudy(ctx) {
+  const a = ctx.store.state.settings.active;
+  if (!a) return;
+  Rain.stop();
+  await ctx.store.patchSettings({ active: SE.pauseTimer(a, Date.now()) });
+}
+
+export async function resumeStudy(ctx) {
+  const a = ctx.store.state.settings.active;
+  if (!a) return;
+  if (Rain.isOn()) Rain.play();
+  await ctx.store.patchSettings({ active: SE.resumeTimer(a, Date.now()) });
 }
 
 export async function stopStudy(ctx, btn) {
   const { store } = ctx;
   const active = store.state.settings.active;
   if (!active) return;
+  Rain.stop();
   const s = SE.stopTimer(active, Date.now(), newId());
   if (s) await store.put('sessions', s); // save first, then clear the timer
   await store.patchSettings({ active: null });
@@ -48,10 +66,10 @@ export function timerCard(ctx, { compact = false } = {}) {
     compact ? null : h('div', { style: { marginBottom: '12px' } }, working),
     h('div', { class: 'btn-row' },
       running
-        ? h('button', { class: 'secondary-btn', type: 'button', onclick: (e) => { squash(e.currentTarget); store.patchSettings({ active: SE.pauseTimer(a, Date.now()) }); } }, ico('pause', { size: 20 }), 'Pause')
-        : h('button', { class: 'secondary-btn', type: 'button', onclick: () => store.patchSettings({ active: SE.resumeTimer(a, Date.now()) }) }, ico('play', { size: 20 }), 'Resume'),
+        ? h('button', { class: 'secondary-btn', type: 'button', onclick: (e) => { squash(e.currentTarget); pauseStudy(ctx); } }, ico('pause', { size: 20 }), 'Pause')
+        : h('button', { class: 'secondary-btn', type: 'button', onclick: () => resumeStudy(ctx) }, ico('play', { size: 20 }), 'Resume'),
       stopBtn),
-    compact ? null : h('button', { class: 'link-btn', type: 'button', onclick: () => confirmSheet('Discard this session?', 'The time on the clock will not be saved.', 'Discard', () => store.patchSettings({ active: null }), { danger: true }) }, 'Discard'),
+    compact ? null : h('button', { class: 'link-btn', type: 'button', onclick: () => confirmSheet('Discard this session?', 'The time on the clock will not be saved.', 'Discard', () => { Rain.stop(); return store.patchSettings({ active: null }); }, { danger: true }) }, 'Discard'),
   );
 }
 
@@ -70,6 +88,7 @@ export function renderStudy(ctx) {
     return out;
   }
 
+  out.push(isFocusOpen() ? h('div', { class: 'card scene-card' }, h('p', { class: 'muted' }, 'The rain is in focus mode.')) : sceneCard(ctx));
   if (st.settings.active) out.push(timerCard(ctx));
   else {
     out.push(h('div', { class: 'section-title' }, 'Tap a course to start'));

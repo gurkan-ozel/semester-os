@@ -9,10 +9,10 @@
 
 import { parseDersZamani, resolveDersZamani } from './import/backups.js';
 
-export const COLLECTIONS = ['courses', 'sessions', 'deadlines', 'habits'];
+export const COLLECTIONS = ['courses', 'sessions', 'deadlines', 'habits', 'pools'];
 
 export function defaultSettings() {
-  return { currentTerm: 'SO1', dayStartHour: 4, active: null, imports: {}, lastBackupAt: null, dzLinks: {} };
+  return { currentTerm: 'SO1', dayStartHour: 4, active: null, imports: {}, lastBackupAt: null, dzLinks: {}, target: 3.5, gradCredits: 120, fifthYear: false, dailyGoalMin: 180 };
 }
 
 /** Ders Zamanı sessions for the store, or an empty result. Never throws. */

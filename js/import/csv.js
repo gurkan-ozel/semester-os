@@ -45,9 +45,10 @@ export function parseCSV(text) {
 }
 
 /**
- * → { courses: [{code, term, credits, grade, expected, instructor, transfer, includeInGpa}],
- *     settings: {currentSemId?, target?}, warnings: [] }
- * Only `course` rows placed in a term are kept; pools and notes are ignored.
+ * → { courses: [{code, term, credits, grade, expected, instructor, transfer, transferFor, transferFrom,
+ *               retakeOf, includeInGpa, notes}],
+ *     settings: {currentSemId?, target?, gradCredits?, fifthYear?},
+ *     pools: [{title, courses: [{code, credits}]}], warnings: [] }
  */
 export function parseCoursesCsv(text) {
   const rows = parseCSV(text);
@@ -62,24 +63,47 @@ export function parseCoursesCsv(text) {
   const settings = {};
   const warnings = [];
   const seen = new Set();
+  const pools = new Map(); // title → {title, courses: [{code, credits}]}
   let skipped = 0;
   for (const r of rows.slice(1)) {
     const type = get(r, 'type').toLowerCase();
     if (type === 'setting') {
       const name = get(r, 'where');
-      if (name === 'currentSemId' && isTerm(get(r, 'code'))) settings.currentSemId = get(r, 'code');
-      if (name === 'target' && Number.isFinite(parseFloat(get(r, 'code')))) settings.target = parseFloat(get(r, 'code'));
+      const v = get(r, 'code');
+      if (name === 'currentSemId' && isTerm(v)) settings.currentSemId = v;
+      if (name === 'target' && Number.isFinite(parseFloat(v))) settings.target = parseFloat(v);
+      if (name === 'gradCredits' && Number.isFinite(parseFloat(v))) settings.gradCredits = parseFloat(v);
+      if (name === 'fifthYear') settings.fifthYear = v.toLowerCase() === 'true';
+      continue;
+    }
+    const where = get(r, 'where');
+    if (type === 'pool' && where.startsWith('pool:')) {
+      const title = where.slice(5).trim();
+      if (title && !pools.has(title)) pools.set(title, { title, courses: [] });
       continue;
     }
     if (type !== 'course') continue;
-    const term = get(r, 'where');
-    if (term.startsWith('pool:')) continue; // planning pools, not taken courses
+    if (where.startsWith('pool:')) { // a course in a requirement pool (not placed in a term)
+      const title = where.slice(5).trim();
+      const raw = get(r, 'code');
+      if (!title || !raw) continue;
+      if (!pools.has(title)) pools.set(title, { title, courses: [] });
+      const credits = parseFloat(get(r, 'credits').replace(',', '.'));
+      const pool = pools.get(title);
+      if (!pool.courses.some((c) => normCode(c.code) === normCode(raw))) {
+        pool.courses.push({ code: raw.slice(0, 40), credits: Number.isFinite(credits) && credits >= 0 ? credits : 3 });
+      }
+      continue;
+    }
+    const term = where;
     const code = normCode(get(r, 'code'));
     if (!isTerm(term) || !code) { skipped++; continue; }
     const key = `${code}@${term}`;
     if (seen.has(key)) { warnings.push(`${code} appears twice in ${term}; the first row was kept.`); continue; }
     seen.add(key);
     const credits = parseFloat(get(r, 'credits').replace(',', '.'));
+    const retake = get(r, 'retake_of');
+    const at = retake.lastIndexOf('@');
     courses.push({
       code,
       term,
@@ -88,10 +112,14 @@ export function parseCoursesCsv(text) {
       expected: cleanGrade(get(r, 'expected')),
       instructor: get(r, 'instructor').slice(0, 60),
       transfer: get(r, 'transfer').toLowerCase() === 'yes',
+      transferFor: get(r, 'transfer_for').slice(0, 40),
+      transferFrom: get(r, 'transfer_from').slice(0, 60),
+      retakeOf: at > 0 && isTerm(retake.slice(at + 1)) ? `${normCode(retake.slice(0, at))}@${retake.slice(at + 1)}` : '',
       includeInGpa: get(r, 'include_in_gpa').toLowerCase() !== 'no',
+      notes: get(r, 'comments').split(' || ').map((x) => x.replace(/^\[[^\]]*\]\s*/, '').trim()).filter(Boolean).join('\n').slice(0, 1000),
     });
   }
   if (skipped) warnings.push(`${skipped} course row(s) without a term or code were skipped.`);
   if (!courses.length) throw new ImportError('No courses were found in the file.');
-  return { courses, settings, warnings };
+  return { courses, settings, pools: [...pools.values()], warnings };
 }

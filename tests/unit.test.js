@@ -10,6 +10,8 @@ import { cleanHabit, effectiveMarks, autoDays } from '../js/model/habits.js';
 import { compute } from '../js/streak.js';
 import * as I from '../js/insights.js';
 import { dayKey } from '../js/date.js';
+import * as P from '../js/model/plan.js';
+import { newCourse, planMove, PlanError } from '../js/model/plan-actions.js';
 
 const results = [];
 function test(name, fn) {
@@ -97,6 +99,17 @@ test('re-import never blanks a value typed in the app', () => {
   const r2 = mergeCourses(coursesMap(), parseCoursesCsv(blank).courses, NOW + 1);
   const e = r2.writes.find((w) => w.key === 'ECON201@SO1');
   eq([e.credits, e.instructor, e.expected], [4, 'Ayşe Yılmaz', 'B+']);
+});
+test('fill-mode re-import keeps Planner edits and only fills blanks', () => {
+  const m = coursesMap();
+  m.set('ECON201@SO1', { ...m.get('ECON201@SO1'), credits: 4, expected: 'A' });
+  m.set('MATH203@SO1', { ...m.get('MATH203@SO1'), instructor: '' });
+  const csv = CSV.replace('MATH203,4,,,,', 'MATH203,4,,,Kaya,');
+  const r = mergeCourses(m, parseCoursesCsv(csv).courses, NOW + 1, { mode: 'fill' });
+  eq(r.writes.map((w) => w.key), ['MATH203@SO1']);
+  eq(r.writes[0].instructor, 'Kaya');
+  const e = mergeCourses(m, parseCoursesCsv(csv).courses, NOW + 1).writes.find((w) => w.key === 'ECON201@SO1');
+  eq([e.credits, e.expected], [3, 'B+'], 'csv mode: the file wins');
 });
 test('termCourses hides transfers; label has instructor', () => {
   const list = termCourses(coursesMap(), 'SO1');
@@ -245,5 +258,92 @@ test('crunch compares deadline hours with usual weeks', () => {
   eq([c.needMs / HOUR, c.usualMs / HOUR, c.heavy], [10, 4, true]);
 });
 test('dayKey sanity at 03:59', () => eq(dayKey(at(12, 12, 3, 59), 4), '2026-12-11'));
+
+// ---------- plan (Course Planner maths) ----------
+const pc = (code, term, grade = '', extra = {}) => ({ key: `${code}@${term}`, code, term, credits: 3, grade, expected: '', transfer: false, includeInGpa: true, retakeOf: '', ...extra });
+const PS = { currentTerm: 'SO1', fifthYear: false };
+test('plan: cumulative GPA with A+ = 4.0 and per-term GPA', () => {
+  const an = P.analyze([pc('A', 'FR1', 'A+'), pc('B', 'FR1', 'B'), pc('C', 'FR2', 'C', { credits: 4 })], PS);
+  eq(+an.per.FR1.gpa.toFixed(2), 3.5);
+  eq(+an.cum.toFixed(3), +((4 * 3 + 3 * 3 + 2 * 4) / 10).toFixed(3));
+  eq([an.earned, an.planned], [10, 10]);
+});
+test('plan: retake replaces the old attempt, F earns nothing', () => {
+  const an = P.analyze([pc('M', 'FR1', 'F'), pc('M', 'FR2', 'B', { retakeOf: 'M@FR1' })], PS);
+  eq(an.cum, 3);
+  eq(an.replaced.has('M@FR1'), true);
+  eq([an.earned, an.planned], [3, 3]);
+});
+test('plan: transfer earns credit, not GPA; P passes; excluded course', () => {
+  const an = P.analyze([pc('T', 'FR1', '', { transfer: true }), pc('P', 'FR1', 'P'), pc('X', 'FR1', 'A', { includeInGpa: false }), pc('G', 'FR1', 'B')], PS);
+  eq([an.cum, an.cc, an.earned, an.transferCr], [3, 3, 12, 3]);
+});
+test('plan: projection uses expected grades of the current term only', () => {
+  const cs = [pc('A', 'FR1', 'B'), pc('N', 'SO1', '', { expected: 'A' }), pc('L', 'SO2', '', { expected: 'F' })];
+  eq(P.analyze(cs, PS).cum, 3);
+  eq(P.analyze(cs, PS, 'projected').cum, 3.5);
+});
+test('plan: target need, secured and unreachable', () => {
+  const cs = [pc('A', 'FR1', 'B'), pc('N', 'SO1'), pc('L', 'SO2')];
+  const an = P.analyze(cs, PS);
+  eq(P.remainingCredits(cs, an, true), 3);
+  eq(P.remainingCredits(cs, an, false), 6);
+  const line = P.targetLine(3.5, an, 6);
+  eq([line.state, +line.need.toFixed(2), line.letter], ['need', 3.75, 'A']);
+  eq(P.targetLine(4, an, 3).state, 'unreachable');
+  eq(P.targetLine(1, an, 3).state, 'secured');
+  eq(P.letterFor(3.1), 'B+');
+});
+test('plan: what-if CGPA for one course', () => {
+  const cs = [pc('A', 'FR1', 'B'), pc('N', 'SO1')];
+  eq(P.whatIf(cs, PS, 'N@SO1', 'grade', 'A'), 3.5);
+  eq(P.whatIf(cs, PS, 'N@SO1', 'expected', 'C'), 2.5);
+  eq(P.analyze(cs, PS).cum, 3, 'original untouched');
+});
+test('plan: honours and visible terms', () => {
+  eq([P.honorOf(3.6), P.honorOf(3.2), P.honorOf(2.9)], ['High honor', 'Honor', null]);
+  eq(P.visibleTerms({ fifthYear: false }).includes('FY1'), false);
+  eq(P.yearOf('SUM-1'), 'FR');
+});
+test('CSV: pools, retakes, transfers and notes', () => {
+  const csv = 'type,where,code,credits,grade,expected,instructor,transfer,transfer_for,transfer_from,retake_of,include_in_gpa,comments,id\n'
+    + 'setting,gradCredits,124,,,,,,,,,,,\nsetting,fifthYear,true,,,,,,,,,,,\n'
+    + 'course,FR1,MATH101,3,F,,,,,,,yes,,a\n'
+    + 'course,FR2,MATH 101,3,B,,,,,,MATH 101@FR1,yes,"[2026-11-29T10:00] hard || retook",b\n'
+    + 'course,FR2,TRF,3,,,,yes,ECON101,Bilkent,,yes,,c\n'
+    + 'pool,pool:Minor,,,,,,,,,,,,p\ncourse,pool:Minor,MATH 205,3,,,,,,,,yes,,d\n';
+  const r = parseCoursesCsv(csv);
+  eq([r.settings.gradCredits, r.settings.fifthYear], [124, true]);
+  const re = r.courses.find((c) => c.term === 'FR2' && c.code === 'MATH101');
+  eq([re.retakeOf, re.notes], ['MATH101@FR1', 'hard\nretook']);
+  eq(r.courses.find((c) => c.code === 'TRF').transferFrom, 'Bilkent');
+  eq(r.pools, [{ title: 'Minor', courses: [{ code: 'MATH 205', credits: 3 }] }]);
+});
+
+test('plan: new course validates code, duplicates and the 9-course limit', () => {
+  const st = { courses: new Map([['A@SO1', pc('A', 'SO1')]]) };
+  eq(newCourse(st, 'econ 301', 'SO2').key, 'ECON301@SO2');
+  throws(() => newCourse(st, 'A', 'SO1'), 'duplicate');
+  throws(() => newCourse(st, '', 'SO1'), 'empty');
+  const full = { courses: new Map(Array.from({ length: 9 }, (_, i) => [`C${i}@SO2`, pc(`C${i}`, 'SO2')])) };
+  throws(() => newCourse(full, 'X', 'SO2'), 'limit');
+});
+test('plan: moving a course re-points sessions, deadlines, chains, retakes and links', () => {
+  const st = {
+    courses: new Map([['M@FR1', pc('M', 'FR1', 'F')], ['M@SO1', pc('M', 'SO1', '', { retakeOf: 'M@FR1' })]]),
+    ownSessions: new Map([['s', { id: 's', courseKey: 'M@SO1' }]]),
+    deadlines: new Map([['d', { id: 'd', courseKey: 'M@SO1' }]]),
+    habits: new Map([['h', { id: 'h', autoRule: { minMinutes: 5, courseKey: 'M@SO1' } }]]),
+    settings: { dzLinks: { x: 'M@SO1' }, active: { courseKey: 'M@SO1' } },
+  };
+  const m = planMove(st, 'M@SO1', 'SO2');
+  eq([m.course.key, m.course.term, m.removeKey], ['M@SO2', 'SO2', 'M@SO1']);
+  eq([m.sessions[0].courseKey, m.deadlines[0].courseKey, m.habits[0].autoRule.courseKey], ['M@SO2', 'M@SO2', 'M@SO2']);
+  eq([m.settings.dzLinks.x, m.settings.active.courseKey], ['M@SO2', 'M@SO2']);
+  eq(m.course.retakeOf, 'M@FR1', 'own retake link kept');
+  const back = planMove({ ...st, courses: new Map([['M@FR1', pc('M', 'FR1')], ['M@SO1', pc('M', 'SO1')]]) }, 'M@FR1', 'FR2');
+  eq(back.courses.length, 0);
+  throws(() => planMove(st, 'M@SO1', 'FR1'), 'target has the same code');
+});
 
 export { results };

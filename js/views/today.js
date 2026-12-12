@@ -10,7 +10,7 @@ import { semLogo } from '../icons.js';
 import { today, sessionsOf, deadlinesOf, deadlineRow, currentCourses, sectionTitle } from './common.js';
 import { timerCard } from './study.js';
 import { toggleDone, deadlineSheet } from './deadlines.js';
-import { habitCards, habitSheet } from './habits.js';
+import { chainsMini, habitSheet } from './habits.js';
 
 export function renderToday(ctx) {
   const st = ctx.store.state;
@@ -57,9 +57,9 @@ export function renderToday(ctx) {
     if (open.length > 5) out.push(h('button', { class: 'link-btn', type: 'button', onclick: () => ctx.go('deadlines') }, `See all ${open.length}`));
   } else out.push(h('p', { class: 'empty' }, 'No open deadlines. Add assignments and exams as you hear about them.'));
 
-  out.push(sectionTitle('Chains', h('button', { class: 'mini-btn', type: 'button', onclick: () => habitSheet(ctx) }, '+ Chain')));
-  const cards = habitCards(ctx);
-  if (cards.length) out.push(h('div', { class: 'habit-list' }, cards));
-  else out.push(h('p', { class: 'empty' }, 'No chains yet. Try “Study 25 min a day”: it ticks itself from your timer.'));
+  out.push(sectionTitle('Chains', h('button', { class: 'mini-btn', type: 'button', onclick: () => ctx.go('chains') }, 'Open')));
+  const minis = chainsMini(ctx);
+  if (minis.length) out.push(h('div', { class: 'chain-minis' }, minis));
+  else out.push(h('p', { class: 'empty' }, 'No chains yet. ', h('button', { class: 'link-btn', type: 'button', onclick: () => habitSheet(ctx) }, 'Start one'), ' — “Study 25 min a day” ticks itself from your timer.'));
   return out;
 }
