@@ -17,8 +17,22 @@ let scene = null;
 let overlay = null;
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Petting the cat: a real meow every tap; the 5th tap in a row (each within 1.5 s of the last)
+// gets the full purr instead, and the count starts over.
+let petStreak = 0;
+let lastPet = 0;
+function onPet() {
+  const now = performance.now();
+  petStreak = now - lastPet < 1500 ? petStreak + 1 : 1;
+  lastPet = now;
+  if (petStreak >= 5) { petStreak = 0; SFX.play('purr'); } else SFX.play('meow');
+}
+
 function getScene() {
-  if (!scene) scene = createRainScene({ onPet: (n) => SFX.play(n % 4 === 0 ? 'purr' : 'meow') }); // every 4th pet: a purr
+  if (!scene) {
+    SFX.preload();
+    scene = createRainScene({ onPet });
+  }
   return scene;
 }
 

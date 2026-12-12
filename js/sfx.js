@@ -1,4 +1,4 @@
-// Tiny cartoon sound effects, synthesised with Web Audio (no files, works offline).
+// Tiny cartoon sound effects, synthesised with Web Audio, plus two real cat recordings (CC0).
 // Shares the AudioContext with the rain (js/rain-sound.js) but has its own output gain, so it
 // plays whether the rain is on or off. On by default and quiet; the choice is per device.
 // iPhones in silent mode usually mute Web Audio: the haptics still fire.
@@ -7,7 +7,7 @@ import { getCtx } from './rain-sound.js';
 
 const PREF_KEY = 'semesteros.sfx';
 const CEIL = 0.7;
-export const NAMES = ['tap', 'tick', 'untick', 'start', 'pause', 'stop', 'coin', 'fanfare', 'oops', 'meow', 'purr'];
+export const NAMES = ['tap', 'tick', 'untick', 'start', 'pause', 'stop', 'coin', 'fanfare', 'oops', 'meow', 'purr']; // meow, purr: real recordings
 
 const pref = { on: true, vol: 0.4 };
 try {
@@ -124,50 +124,6 @@ const SOUNDS = {
     });
     for (let i = 0; i < 6; i++) tone(c, o, t + 0.36 + i * 0.045, 2200 + Math.random() * 1800, 0.12, { vol: 0.07 });
   },
-  meow(c, o, t) { // a short "mew": a buzzy voice through two vowel-ish formants, pitch up then down
-    const k = 0.9 + Math.random() * 0.22; // a slightly different cat every time
-    const dur = 0.42 + Math.random() * 0.1;
-    const v = c.createOscillator();
-    v.type = 'sawtooth';
-    v.frequency.setValueAtTime(560 * k, t);
-    v.frequency.exponentialRampToValueAtTime(820 * k, t + dur * 0.35);
-    v.frequency.exponentialRampToValueAtTime(470 * k, t + dur);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.5, t + 0.04);
-    env.gain.setValueAtTime(0.5, t + dur * 0.6);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    v.connect(env);
-    // "m-ee-ow": the first formant opens from a closed "m" and rounds off at the end
-    [[1, 'f1', 0.9], [2, 'f2', 0.45]].forEach(([, , vol], i) => {
-      const bp = c.createBiquadFilter();
-      bp.type = 'bandpass'; bp.Q.value = i ? 9 : 6;
-      const base = i ? 2600 * k : 1000 * k;
-      bp.frequency.setValueAtTime(base * 0.55, t);
-      bp.frequency.exponentialRampToValueAtTime(base * 1.1, t + dur * 0.3);
-      bp.frequency.exponentialRampToValueAtTime(base * 0.7, t + dur);
-      const g = c.createGain(); g.gain.value = vol * 2.2;
-      env.connect(bp).connect(g).connect(o);
-    });
-    v.start(t); v.stop(t + dur + 0.05);
-  },
-  purr(c, o, t) { // a low rumble that throbs about 25 times a second
-    const dur = 1.3;
-    const v = c.createOscillator();
-    v.type = 'sawtooth'; v.frequency.value = 48 + Math.random() * 8;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380;
-    const am = c.createGain(); am.gain.value = 0.5; // 0.5 ± 0.5: throbs between silence and full
-    const lfo = c.createOscillator(); lfo.frequency.value = 24;
-    const depth = c.createGain(); depth.gain.value = 0.5;
-    lfo.connect(depth).connect(am.gain);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.9, t + 0.25);
-    env.gain.setValueAtTime(0.9, t + dur - 0.35);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    v.connect(lp).connect(am).connect(env).connect(o);
-    v.start(t); lfo.start(t); v.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
-  },
   oops(c, o, t) { // gentle low wobble
     const osc = tone(c, o, t, 260, 0.42, { type: 'triangle', vol: 0.32, to: 170, attack: 0.02 });
     const lfo = c.createOscillator();
@@ -178,19 +134,58 @@ const SOUNDS = {
   },
 };
 
+// ---------- real recordings (CC0, see sounds/CREDITS.md) ----------
+const FILES = { meow: './sounds/meow.mp3', purr: './sounds/purr.mp3' };
+const raw = {};
+const decoded = {};
+let purring = null; // the purr plays to the end; a second one never stacks on top
+
+/** Starts downloading the recordings (no audio context needed yet). */
+export function preload() {
+  for (const [k, url] of Object.entries(FILES)) {
+    if (!raw[k]) raw[k] = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  }
+}
+
+async function bufferFor(c, name) {
+  if (decoded[name]) return decoded[name];
+  preload();
+  const ab = await raw[name];
+  if (!ab) return null;
+  try { decoded[name] = await c.decodeAudioData(ab.slice(0)); } catch { return null; }
+  return decoded[name];
+}
+
+async function playFile(c, name) {
+  const t0 = performance.now();
+  const buf = await bufferFor(c, name);
+  if (!buf || performance.now() - t0 > 1500 || c.state !== 'running') return; // too late: drop it
+  if (name === 'purr' && purring) return;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.connect(output(c));
+  src.start();
+  if (name === 'purr') { purring = src; src.onended = () => { purring = null; }; }
+}
+
 function render(c, name) {
   try { SOUNDS[name](c, output(c), c.currentTime + 0.01); } catch (e) { console.error(e); }
 }
 
 /** Plays a sound. Safe anywhere: without a recent tap (iOS/Chrome rules) it just stays quiet. */
 export function play(name, { generic = false } = {}) {
-  if (!SOUNDS[name]) return;
+  if (!SOUNDS[name] && !FILES[name]) return;
   if (!generic) lastSpecific = performance.now();
   log.push({ name, at: Date.now(), on: pref.on });
   if (log.length > 40) log.shift();
   if (!pref.on || pref.vol <= 0) return;
   const c = getCtx();
   if (!c) return;
+  if (FILES[name]) {
+    if (c.state !== 'running') c.resume().catch(() => {});
+    playFile(c, name);
+    return;
+  }
   if (c.state === 'running') { render(c, name); return; }
   // Not running yet: resume (works inside a tap). If it only resumes much later, the moment
   // has passed, so drop the sound instead of playing it late.
@@ -209,7 +204,7 @@ export function tapFor(e) {
 
 export function debugState() {
   const c = bus ? bus.context : null;
-  return { on: pref.on, vol: pref.vol, ctx: c ? c.state : null, gain: bus ? +bus.gain.value.toFixed(4) : null, last: log.slice(-12).map((x) => x.name), log: log.slice() };
+  return { files: Object.fromEntries(Object.entries(decoded).map(([k, b]) => [k, +b.duration.toFixed(2)])), purring: !!purring, on: pref.on, vol: pref.vol, ctx: c ? c.state : null, gain: bus ? +bus.gain.value.toFixed(4) : null, last: log.slice(-12).map((x) => x.name), log: log.slice() };
 }
 
 export function clearLog() { log.length = 0; }
