@@ -1,6 +1,6 @@
 // Settings: account, term, day start, imports (read-only on the old apps) and backup.
 
-import { h, sheet, field, select, toast, pickFile, download, closeSheet } from '../ui.js';
+import { h, ico, sheet, field, select, toast, pickFile, download, closeSheet } from '../ui.js';
 import { parseCoursesCsv, ImportError } from '../import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain } from '../import/backups.js';
 import { mergeCourses, courseLabel, poolDocs } from '../model/courses.js';
@@ -62,7 +62,7 @@ function soundsCard() {
   vol.addEventListener('change', () => { SFX.setVolume(vol.value); SFX.play('tick'); });
   return h('div', { class: 'card sounds-card' },
     h('label', { class: 'form-field inline' }, on, 'Sounds'),
-    h('label', { class: 'f-vol' }, '🔈', vol, '🔊'),
+    h('label', { class: 'f-vol' }, ico('speakerOff', { size: 20 }), vol, ico('speaker', { size: 20 })),
     h('p', { class: 'hint' }, 'Little clicks, chimes and a fanfare when you finish things. On iPhone they follow the silent switch; the haptics still work.'));
 }
 
@@ -139,7 +139,7 @@ async function importCourses(ctx) {
               imports: { ...(st.settings.imports || {}), courses: Date.now() },
             });
             close();
-            toast(`Courses imported ✨ ${merge.added + merge.updated} changed.`);
+            toast(`Courses imported: ${merge.added + merge.updated} changed.`);
           } }, 'Import'),
           h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
       ].filter(Boolean));
@@ -177,7 +177,7 @@ async function importDersZamani(ctx) {
           await ctx.store.putMany('sessions', res.ready);
           await ctx.store.patchSettings({ imports: { ...(st.settings.imports || {}), dersZamani: Date.now() } });
           close();
-          toast(`${res.ready.length} sessions imported ✨`);
+          toast(`${res.ready.length} sessions imported.`);
         } }, res.unmatched.length ? `Link ${res.unmatched.length} more to import` : 'Import'),
         h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
     ]);
@@ -198,7 +198,7 @@ async function importX(ctx) {
         await ctx.store.putMany('habits', parsed.habits);
         await ctx.store.patchSettings({ imports: { ...(ctx.store.state.settings.imports || {}), x: Date.now() } });
         closeSheet();
-        toast(`${parsed.habits.length} chains imported ✨`);
+        toast(`${parsed.habits.length} chains imported.`);
       } }, 'Import'),
       h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
   ]);

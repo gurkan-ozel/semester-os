@@ -65,7 +65,7 @@ export async function toggleDone(ctx, d, btn) {
     const n = week.length;
     await A.wait(A.reduced() ? 0 : 200);
     SFX.play('fanfare');
-    await A.milestone({ n, color, unit: 'DONE THIS WEEK', title: 'Week cleared!', sub: 'Nothing left due this week. Go touch grass 🌱' });
+    await A.milestone({ n, color, unit: 'DONE THIS WEEK', title: 'Week cleared!', sub: 'Nothing left due this week. Go touch grass.' });
   }
 }
 
@@ -90,7 +90,7 @@ export function renderDeadlines(ctx) {
   const all = deadlinesOf(st).filter((d) => !filter || d.courseKey === filter).sort(byDue);
   const open = all.filter(isOpen);
   const done = all.filter((d) => !isOpen(d)).reverse();
-  if (!open.length) out.push(emptyNote('🌱', 'No deadlines. Go touch grass. Add the next one when you hear about it.'));
+  if (!open.length) out.push(emptyNote('cal', 'No deadlines. Go touch grass, and add the next one when you hear about it.'));
 
   const thisMon = mondayOf(today(st, now));
   let lastHead = null;

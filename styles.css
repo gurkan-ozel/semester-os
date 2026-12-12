@@ -390,7 +390,7 @@ button { cursor: pointer; -webkit-user-select: none; user-select: none; }
   transition: transform .2s var(--spring);
 }
 .palette button[aria-pressed="true"] { transform: scale(1.12) rotate(-6deg); box-shadow: var(--shadow-sm); }
-.palette button[aria-pressed="true"]::after { content: "✓"; color: #fff; font-weight: 900; font-size: 20px; }
+.palette button[aria-pressed="true"]::after { content: ""; width: 9px; height: 16px; margin-top: -4px; border: solid #fff; border-width: 0 4px 4px 0; transform: rotate(45deg); border-radius: 1px; }
 
 .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #efebe5; border: 2.5px solid var(--ink); border-radius: 16px; padding: 4px; }
 .segmented button { min-height: 44px; border: 0; background: transparent; border-radius: 11px; font-size: 14.5px; font-weight: 800; color: var(--muted); }
@@ -706,61 +706,67 @@ button.row:active { transform: translate(1px, 1px); }
 @media (min-width: 900px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
 
 /* =====================================================================
-   1.1 · Yağmur scene, ported from Ders Zamanı 1.5.4 styles.css (light theme, rain parts)
+   1.3 · Yağmur scene: Cozy Cartoon + painterly brushwork (js/scene-rain.js)
    ===================================================================== */
 .ccf { fill: var(--cc); }
 .ccs { stroke: var(--cc); }
-.scn { display: block; width: 100%; height: 100%; }
-.scn.enter { animation: sceneIn .55s var(--soft) both; }
-@keyframes sceneIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
-.scn {
-  --wall-a: #f6ebdf; --wall-b: #efdfcf; --sky-a: #b9a9ee; --sky-b: #ffc6a3; --sun: #ffe2bf;
-  --bld-far: #a898d6; --bld-near: #8676bd; --frame: #fffaf3; --frame-edge: #e5d6c4;
-  --desk: #e9d2b6; --desk-front: #dcc09f; --cat: #3a3344; --rain: rgba(255,255,255,.62);
-  --lit: #ffd27a; --unlit: rgba(255,255,255,.16); --lamp: #6a58e6; --glow: #ffcf7a; --page-c: #fffdf8;
-  --fg: #24212d; --muted: #6c6877; --soft: cubic-bezier(.2, .8, .2, 1);
-}
+.scn { display: block; width: 100%; height: 100%; --soft: cubic-bezier(.2, .8, .2, 1); }
 .scn * { transform-box: view-box; }
 .scn .fb { transform-box: fill-box; transform-origin: center; }
-.scn .win { fill: var(--unlit); transition: fill .8s; }
-.scn .win.on { fill: var(--lit); }
-/* 2 · yağmurlu oda */
-.scn .rain-a { animation: rainFall 1.05s linear infinite; }
-.scn .rain-b { animation: rainFall 1.7s linear infinite; opacity: .55; }
-@keyframes rainFall { from { transform: translateY(-204px); } to { transform: translateY(0); } }
-.scn .drop { animation: drop 7s ease-in infinite; }
-.scn .drop.b { animation-duration: 9.5s; animation-delay: -4s; }
-@keyframes drop { 0%, 30% { transform: translateY(0); opacity: 0; } 36% { opacity: .9; } 92% { opacity: .9; } 100% { transform: translateY(120px); opacity: 0; } }
+.scn .wall { fill: #fbecd8; }
+.scn .wall-dabs { stroke: #f1d9b9; }
+.scn .frame { fill: #fffaf1; }
+.scn .sky-day { fill: #a9d8f2; }
+.scn .sky-night { fill: #262a66; }
+.scn .sw-a { stroke: #ffffff; opacity: .7; }
+.scn .sw-b { stroke: #7cc0e8; opacity: .8; }
+.scn.dusk .sw-b { stroke: #fff1a8; }
+.scn.night .sw-a { stroke: #8f9cff; opacity: .55; }
+.scn.night .sw-b { stroke: #ffe58a; opacity: .45; }
+.scn .bld.far { fill: #c3b6f2; }
+.scn .bld.near { fill: #9a89e0; }
+.scn .bld-hatch { stroke: #ffffff; opacity: .28; }
+.scn .win { fill: #7d6dc4; transition: fill .8s; }
+.scn .win.on { fill: #ffd23f; }
+.scn .rain-stroke { stroke: #ffffff; }
+.scn .rain-a { opacity: .9; animation: rainSlant 1.15s linear infinite; }
+.scn .rain-b { opacity: .55; animation: rainSlant 1.8s linear infinite; }
+@keyframes rainSlant { from { transform: translate(0, 0); } to { transform: translate(-73px, 200px); } }
+.scn.night .rain-stroke { stroke: #c9d4ff; }
+.scn .desk-top { fill: #eec894; }
+.scn .desk-front { fill: #e3b67f; }
+.scn .grain { stroke: #cf9a5e; opacity: .7; }
+.scn .drawer { fill: #ecc28e; }
+.scn .bulb { fill: #fff3b8; }
+.scn .bulb.on { fill: #ffd23f; }
+/* slow motion: swirls drift, halos turn, stars twinkle */
+.scn .swirls { animation: swirlDrift 18s ease-in-out infinite alternate; }
+@keyframes swirlDrift { from { transform: translateX(-9px); } to { transform: translateX(9px); } }
+.scn .ring.cw { animation: turn 40s linear infinite; }
+.scn .ring.ccw { animation: turn 55s linear infinite reverse; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.scn .star { animation: tw 3.4s ease-in-out infinite; }
+.scn .star-ring { animation: turn 24s linear infinite; }
 .scn .twinkle { animation: tw 3.6s ease-in-out infinite; }
 @keyframes tw { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-.scn .bulb { animation: bulb 2.8s ease-in-out infinite; }
-@keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-.scn .glow { animation: lampGlow 5s ease-in-out infinite; }
-@keyframes lampGlow { 50% { opacity: .72; } }
-/* gün döngüsü: --night 0 (gündüz) → 1 (gece), skyAt() ile dakikada bir */
-.scn-rain .room-dim { opacity: calc(var(--night, 0) * .42); pointer-events: none; }
+/* day cycle: --night 0 (day) → 1 (night), set by skyAt() once a minute */
+.scn-rain .room-dim { opacity: calc(var(--night, 0) * .34); pointer-events: none; }
 .scn-rain .sun-g, .scn-rain .moon-g { transition: transform 1.2s var(--soft), opacity .8s; }
-.scn-rain .night-sky, .scn-rain .dusk-sky, .scn-rain .stars { transition: opacity 1.2s; }
-.scn-rain .glow, .scn-rain .lamp-pool { transition: opacity .9s; }
-.scn-rain .glow:not(.on) { opacity: 0; animation: none; }
-.scn-rain .lamp-pool { opacity: 0; mix-blend-mode: screen; pointer-events: none; }
-.scn-rain .lamp-pool.on { opacity: 1; }
-.scn .halo { opacity: 0; transition: opacity 1s; }
-.scn.night .halo { animation: halo 2.8s ease-in-out infinite; }
-@keyframes halo { 0%, 100% { opacity: .34; } 50% { opacity: .1; } }
-.scn.night .bulb { filter: brightness(1.15); }
-.scn .star.tw2 { animation: tw 3.2s ease-in-out infinite; }
+.scn-rain .stars { transition: opacity 1.2s; }
+.scn-rain .lamp-pool, .scn-rain .lamp-halo { opacity: 0; transition: opacity .9s; pointer-events: none; }
+.scn-rain .lamp-pool { mix-blend-mode: screen; }
+.scn-rain .lamp-pool.on, .scn-rain .lamp-halo.on { opacity: 1; }
 .scn .steam { opacity: 0; animation: steam 4.2s ease-out infinite; }
 .scn .steam.b { animation-delay: -1.4s; } .scn .steam.c { animation-delay: -2.8s; }
 @keyframes steam { 0% { transform: translateY(8px) scaleX(.8); opacity: 0; } 30% { opacity: .75; } 100% { transform: translateY(-26px) scaleX(1.25); opacity: 0; } }
-.scn .tail { transform-origin: 314px 314px; animation: tail 3.4s ease-in-out infinite alternate; }
-@keyframes tail { from { transform: rotate(-9deg); } to { transform: rotate(11deg); } }
-.scn .ear { animation: ear 6.5s ease-in-out infinite; transform-origin: 309px 240px; }
-@keyframes ear { 0%, 88%, 100% { transform: rotate(0); } 91% { transform: rotate(14deg); } 94% { transform: rotate(-4deg); } }
-.scn .leaf { animation: leaf 4.6s ease-in-out infinite alternate; transform-origin: 66px 236px; }
+.scn .tail { transform-origin: 318px 316px; animation: tail 3.4s ease-in-out infinite alternate; }
+@keyframes tail { from { transform: rotate(-8deg); } to { transform: rotate(10deg); } }
+.scn .ear { animation: ear 6.5s ease-in-out infinite; transform-origin: 306px 242px; }
+@keyframes ear { 0%, 88%, 100% { transform: rotate(0); } 91% { transform: rotate(12deg); } 94% { transform: rotate(-4deg); } }
+.scn .leaf { animation: leaf 4.6s ease-in-out infinite alternate; transform-origin: 72px 230px; }
 .scn .leaf.b { animation-duration: 5.4s; animation-delay: -2s; }
 @keyframes leaf { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
-/* durunca (duraklatıldı, sekme gizli, görünmüyor) tüm döngüler yerinde donar */
+/* stopped (paused, tab hidden): every loop freezes in place */
 .scn.still, .scn.still * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .scn * { animation: none !important; } .scn .steam { opacity: .5; } }
 
@@ -797,23 +803,8 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 .f-hint { text-align: center; color: var(--muted); margin-top: 16px; }
 
 /* ---------- 1.2: joy everywhere ---------- */
-/* doodle dots behind every tab header */
-.top.doodle { position: relative; isolation: isolate; }
-.top.doodle::before {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: -8px; bottom: -6px; left: 34%; right: 12px;
-  background:
-    radial-gradient(circle, var(--sun) 0 3.5px, var(--ink) 4px 5.4px, transparent 6px) 6% 16% / 14px 14px no-repeat,
-    radial-gradient(circle, var(--pink) 0 2.5px, var(--ink) 3px 4.2px, transparent 4.8px) 30% 86% / 12px 12px no-repeat,
-    radial-gradient(circle, var(--teal) 0 3px, var(--ink) 3.5px 4.8px, transparent 5.4px) 52% 10% / 14px 14px no-repeat,
-    radial-gradient(circle, var(--lav) 0 2px, var(--ink) 2.5px 3.8px, transparent 4.4px) 70% 72% / 10px 10px no-repeat,
-    radial-gradient(circle, var(--sun) 0 2px, var(--ink) 2.5px 3.8px, transparent 4.4px) 88% 22% / 10px 10px no-repeat,
-    radial-gradient(circle, rgba(36, 33, 45, .18) 0 2px, transparent 2.6px) 18% 60% / 8px 8px no-repeat,
-    radial-gradient(circle, rgba(36, 33, 45, .18) 0 2px, transparent 2.6px) 62% 46% / 8px 8px no-repeat;
-}
-.top.all-done::before { animation: dotsTwinkle 2.6s ease-in-out infinite; }
+/* header: the eyebrow turns pink when today is all done */
 .top.all-done .eyebrow { color: var(--pink); }
-@keyframes dotsTwinkle { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-3px); opacity: .75; } }
 .top .icon-btn { position: relative; z-index: 1; }
 
 /* the dashed ring of the "all done today" party */
@@ -839,7 +830,7 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 
 /* friendly empty notes */
 .empty.friendly { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 2.5px dashed rgba(36, 33, 45, .25); border-radius: var(--wob-2); background: var(--paper); margin: 4px 0 12px; }
-.empty-sticker { flex: none; font-size: 26px; display: inline-block; animation: bob 2.8s ease-in-out infinite; }
+.empty-sticker { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--tint-3); border: 2px solid var(--ink); color: var(--ink); }
 
 /* mini chain rows use the sticker X like the big cards */
 .mini-x .sticker-x { overflow: visible; }
@@ -851,3 +842,17 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 .sounds-card .f-vol { justify-content: flex-start; margin-top: 4px; }
 .sounds-card .f-vol input { width: 70%; accent-color: var(--lav); }
 .sounds-card .form-field { margin-bottom: 4px; }
+
+/* ---------- 1.3: Today polish ---------- */
+.timer-card { position: relative; }
+.zoom-btn { display: inline-flex; align-items: center; gap: 5px; }
+.timer-card .zoom-btn { position: absolute; top: 12px; right: 12px; }
+.start-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin-bottom: 18px; }
+.start-row .zoom-btn { min-height: 52px; padding: 0 16px; font-size: 15px; }
+.chain-mini .cm-streak { font-size: 20px; gap: 0; align-items: baseline; }
+.chain-mini .cm-unit { font-size: 13px; font-weight: 800; color: var(--muted); margin-left: 3px; }
+.mini-x .sticker-x { width: 30px; height: 30px; }
+.sound-btn, .scene-actions .mini-btn { display: inline-flex; align-items: center; gap: 6px; }
+.pool-chip .ico, .segmented .ico, .sheet-stats .ico { vertical-align: -2px; margin-right: 3px; }
+.term-gpa .honor-star { vertical-align: -2px; margin-left: 3px; color: var(--ink); }
+.f-vol .ico { flex: none; color: var(--muted); }

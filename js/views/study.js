@@ -9,7 +9,7 @@ import { termRange, termName } from '../terms.js';
 import * as A from '../anim.js';
 import * as SFX from '../sfx.js';
 import * as Rain from '../rain-sound.js';
-import { sceneCard, isFocusOpen } from './focus.js';
+import { sceneCard, isFocusOpen, openFocus } from './focus.js';
 import { currentCourses, sessionsOf, today, courseSelect, openDeadlines, sessionRowText, emptyState, sectionTitle, courseColor, courseChip, pageHeader, rememberNumbers, popNum } from './common.js';
 import { formatLong } from '../date.js';
 
@@ -70,7 +70,13 @@ export async function stopStudy(ctx, btn) {
   }
   await store.patchSettings({ active: null });
   if (!s) { toast('Under a minute, so nothing was saved.'); return; }
-  toast(`Saved ${formatDuration(SE.sessionMs(s))} of ${courseShort(store.state.courses.get(s.courseKey), s.courseKey)} ✨`);
+  toast(`Saved ${formatDuration(SE.sessionMs(s))} of ${courseShort(store.state.courses.get(s.courseKey), s.courseKey)}.`);
+}
+
+/** The "Zoom" pill: opens the rain scene full screen (with or without a running timer). */
+export function zoomBtn(ctx) {
+  return h('button', { class: 'mini-btn zoom-btn', type: 'button', 'aria-label': 'Open the rain scene in focus mode', onclick: () => openFocus(ctx) },
+    ico('expand', { size: 16, width: 4 }), 'Zoom');
 }
 
 export function timerCard(ctx, { compact = false } = {}) {
@@ -88,6 +94,7 @@ export function timerCard(ctx, { compact = false } = {}) {
   ) : null;
   const stopBtn = h('button', { class: 'primary-btn', type: 'button', onclick: (e) => stopStudy(ctx, e.currentTarget) }, ico('stop', { size: 20 }), 'Stop & save');
   return h('div', { class: 'card timer-card', style: { '--c': courseColor(st, a.courseKey) } },
+    compact ? zoomBtn(ctx) : null,
     h('div', { class: 'eyebrow' }, running ? 'Studying now' : 'Paused'),
     h('div', { class: 'timer-course' }, courseLabel(c)),
     clock,
@@ -111,7 +118,7 @@ export function renderStudy(ctx) {
   const out = [pageHeader(ctx, { title: 'Study', eyebrow: formatLong(today(st, now)) })];
 
   if (!courses.length) {
-    out.push(emptyState('No courses yet', `Import your courses.csv in Settings so the timer knows this term's courses (${termName(st.settings.currentTerm)}). Then pick one and let it rain 🌧`,
+    out.push(emptyState('No courses yet', `Import your courses.csv in Settings so the timer knows this term's courses (${termName(st.settings.currentTerm)}). Then pick one and let it rain.`,
       h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings')));
     return out;
   }

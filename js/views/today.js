@@ -7,7 +7,7 @@ import * as SE from '../model/sessions.js';
 import { formatDuration, hours1 } from '../time.js';
 import { dueTs, isOpen, byDue } from '../model/deadlines.js';
 import { today, sessionsOf, deadlinesOf, deadlineRow, currentCourses, sectionTitle, pageHeader, emptyNote, popNum } from './common.js';
-import { timerCard } from './study.js';
+import { timerCard, zoomBtn } from './study.js';
 import { toggleDone, deadlineSheet } from './deadlines.js';
 import { chainsMini, habitSheet } from './habits.js';
 
@@ -34,7 +34,9 @@ export function renderToday(ctx) {
 
   if (st.settings.active) out.push(timerCard(ctx, { compact: true }));
   else if (currentCourses(st).length) {
-    out.push(h('button', { class: 'primary-btn', type: 'button', style: { marginBottom: '16px' }, onclick: () => ctx.go('study') }, ico('play', { size: 20 }), 'Start studying'));
+    out.push(h('div', { class: 'start-row' },
+      h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.go('study') }, ico('play', { size: 20 }), 'Start studying'),
+      zoomBtn(ctx)));
   }
 
   const dayMs = [...SE.totalsByCourse(sessions, SE.dayRange(t, t, h0)).values()].reduce((a, b) => a + b, 0)
@@ -45,18 +47,19 @@ export function renderToday(ctx) {
   out.push(h('div', { class: 'tiles three' },
     h('div', { class: 'tile' }, h('div', { class: 't-label' }, ico('timer', { size: 16 }), 'Today'), h('div', { class: 't-val', 'data-today': '' }, popNum('today-ms', formatDuration(dayMs).replace(' min', 'm').replace(' h', 'h'))), h('div', { class: 't-sub' }, 'studied')),
     h('div', { class: 'tile' }, h('div', { class: 't-label' }, ico('bars', { size: 16 }), 'This week'), h('div', { class: 't-val' }, popNum('today-week', `${hours1(weekMs)}h`)), h('div', { class: 't-sub' }, 'Mon–Sun')),
-    h('div', { class: 'tile' }, h('div', { class: 't-label' }, ico('cal', { size: 16 }), 'Due in 7 days'), h('div', { class: 't-val' }, popNum('today-due', String(soon.length))), h('div', { class: 't-sub' }, `${open.length} open in total`)),
+    h('div', { class: 'tile' }, h('div', { class: 't-label' }, ico('cal', { size: 16 }), 'Deadlines'), h('div', { class: 't-val' }, popNum('today-due', String(soon.length))),
+      h('div', { class: 't-sub' }, soon.length ? 'due in 7 days' : open.length ? `none this week, ${open.length} later` : 'all clear')),
   ));
 
   out.push(sectionTitle('Coming up', h('button', { class: 'mini-btn', type: 'button', onclick: () => deadlineSheet(ctx) }, '+ Add')));
   if (open.length) {
     out.push(h('div', { class: 'list' }, open.slice(0, 5).map((d) => deadlineRow(d, st, now, { onToggle: (e) => toggleDone(ctx, d, e.currentTarget), onOpen: () => deadlineSheet(ctx, d) }))));
     if (open.length > 5) out.push(h('button', { class: 'link-btn', type: 'button', onclick: () => ctx.go('deadlines') }, `See all ${open.length}`));
-  } else out.push(emptyNote('🌱', 'No open deadlines. Go touch grass. Add the next one when you hear about it.'));
+  } else out.push(emptyNote('cal', 'No open deadlines. Go touch grass, and add the next one when you hear about it.'));
 
   out.push(sectionTitle('Chains', h('button', { class: 'mini-btn', type: 'button', onclick: () => ctx.go('chains') }, 'Open')));
   const minis = chainsMini(ctx);
   if (minis.length) out.push(h('div', { class: 'chain-minis' }, minis));
-  else out.push(emptyNote('⛓️', 'No chains yet. ', h('button', { class: 'link-btn', type: 'button', onclick: () => habitSheet(ctx) }, 'Start one'), ': “Study 25 min a day” ticks itself from your timer.'));
+  else out.push(emptyNote('chain', 'No chains yet. ', h('button', { class: 'link-btn', type: 'button', onclick: () => habitSheet(ctx) }, 'Start one'), ': “Study 25 min a day” ticks itself from your timer.'));
   return out;
 }

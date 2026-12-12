@@ -32,7 +32,7 @@ export function renderPlanner(ctx) {
     right: h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Settings', onclick: () => ctx.openSettings() }, ico('gear', { size: 24 })) })];
 
   if (!st.courses.size) {
-    out.push(emptyState('Your degree plan lives here', 'Import courses.csv from Course Planner in Settings, or start adding courses term by term. Future you says thanks 🎓',
+    out.push(emptyState('Your degree plan lives here', 'Import courses.csv from Course Planner in Settings, or start adding courses term by term. Future you says thanks.',
       [h('button', { class: 'primary-btn', type: 'button', onclick: () => ctx.openSettings() }, 'Open Settings'),
         h('button', { class: 'ghost-btn', type: 'button', onclick: () => { section = 'plan'; addCourseSheet(ctx, s.currentTerm); } }, 'Add a course')]));
     return out;
@@ -104,7 +104,7 @@ function thisTerm(ctx) {
   const courses = currentCourses(st);
   const out = [];
   if (!courses.length) {
-    out.push(emptyNote('📚', `No courses in ${termName(s.currentTerm)} yet. A blank page, full of possibility.`));
+    out.push(emptyNote('book', `No courses in ${termName(s.currentTerm)} yet. A blank page, full of possibility.`));
     out.push(addBtn(ctx, s.currentTerm));
     return out;
   }
@@ -124,7 +124,7 @@ function thisTerm(ctx) {
     tp && P.honorOf(tp.gpa) ? h('span', { class: 'honor-chip' }, P.honorOf(tp.gpa)) : null));
 
   if (cal) {
-    out.push(h('div', { class: 'alert' }, h('span', { class: 'a-ico' }, '🎯'), h('span', {}, ...parts(cal.steps > 0
+    out.push(h('div', { class: 'alert' }, h('span', { class: 'a-ico' }, ico('target', { size: 22 })), h('span', {}, ...parts(cal.steps > 0
       ? ['Across ', { b: `${cal.n} past courses` }, ', your expected grade was on average ', { b: `${cal.mean} notch${cal.mean === 1 ? '' : 'es'}` }, ' above the real one. The hints below adjust for that.']
       : cal.steps < 0 ? ['Across ', { b: `${cal.n} past courses` }, ', you usually did ', { b: 'better' }, ' than you expected.']
         : ['Across ', { b: `${cal.n} past courses` }, ', your expected grades were ', { b: 'right on' }, '.']))));
@@ -202,7 +202,7 @@ function gradeReaction(ctx, before, after, { field: f, grade, target }) {
         const c = A.center(k);
         setTimeout(() => A.burst(c.x, c.y, { count: 14, spread: 1.1, color: '#ffd23f', kinds: ['star', 'sparkle', 'heart', 'x'] }), 420);
       }
-      setTimeout(() => toast(crossedTarget ? `Projected CGPA hits your ${target.toFixed(2)} target! 🎯` : `${honor} territory! ★`), 500);
+      setTimeout(() => toast(crossedTarget ? `Projected CGPA hits your ${target.toFixed(2)} target!` : `${honor} territory!`), 500);
     }
   });
   if (crossedTarget || crossedHonor || topGrade) return 'fanfare';
@@ -257,7 +257,7 @@ function termCard(ctx, t, an, anP, cs) {
   return h('div', { class: `term-card${isCur ? ' current' : ''}`, 'data-term': t },
     h('button', { class: 'term-head', type: 'button', onclick: () => termSheet(ctx, t) },
       h('span', { class: 'term-label' }, termName(t), isCur ? h('span', { class: 'now-tag' }, 'Now') : null),
-      h('span', { class: 'term-gpa' }, g != null ? `${proj ? '≈ ' : ''}${g.toFixed(2)}` : '', P.honorOf(g) ? ' ★' : ''),
+      h('span', { class: 'term-gpa' }, g != null ? `${proj ? '≈ ' : ''}${g.toFixed(2)}` : '', P.honorOf(g) ? ico('star', { size: 14, width: 4, cls: 'honor-star' }) : ''),
       h('span', { class: 'term-cr' }, `${per.planned} cr${per.cum != null ? ` · cum ${per.cum.toFixed(2)}` : ''}`)),
     h('div', { class: 'term-courses' },
       list.map((c) => {
@@ -317,13 +317,13 @@ function poolsView(ctx) {
   const st = ctx.store.state;
   const pools = [...st.pools.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.title.localeCompare(b.title));
   const taken = new Set(courseList(st).map((c) => normCode(c.code)));
-  const out = [h('p', { class: 'small muted' }, 'Requirement lists (major, minor, electives). Tap a course to place it in a term; ✓ means it is already in your plan.')];
+  const out = [h('p', { class: 'small muted' }, 'Requirement lists (major, minor, electives). Tap a course to place it in a term; a tick means it is already in your plan.')];
   for (const p of pools) {
     out.push(h('div', { class: 'card pool-card' },
       h('div', { class: 'row-between' }, h('b', {}, p.title), h('button', { class: 'mini-btn', type: 'button', onclick: () => poolSheet(ctx, p) }, 'Edit')),
       h('div', { class: 'pool-chips' }, p.courses.length ? p.courses.map((pc) => {
         const has = taken.has(normCode(pc.code));
-        return h('button', { class: `chip pool-chip${has ? ' has' : ''}`, type: 'button', onclick: () => placeFromPool(ctx, pc) }, has ? '✓ ' : '', pc.code);
+        return h('button', { class: `chip pool-chip${has ? ' has' : ''}`, type: 'button', onclick: () => placeFromPool(ctx, pc) }, has ? ico('check', { size: 14, width: 5 }) : null, pc.code);
       }) : h('span', { class: 'empty' }, 'No courses yet.'))));
   }
   out.push(h('button', { class: 'add-btn', type: 'button', onclick: () => poolSheet(ctx) }, h('span', { class: 'add-plus' }, '+'), 'New pool'));
@@ -410,7 +410,7 @@ function termSheet(ctx, t) {
       t === s.currentTerm && anP.per[t].gpa !== per.gpa ? h('span', {}, `Projected ${P.fmtGpa(anP.per[t].gpa)}`) : null,
       h('span', {}, `Cumulative ${P.fmtGpa(per.cum)}`),
       h('span', {}, `${per.planned} cr planned · ${per.earned} earned`),
-      P.honorOf(per.gpa) ? h('span', {}, `★ ${P.honorOf(per.gpa)}`) : null),
+      P.honorOf(per.gpa) ? h('span', {}, ico('star', { size: 14, width: 4 }), ` ${P.honorOf(per.gpa)}`) : null),
     h('div', { class: 'actions' },
       t === s.currentTerm ? h('p', { class: 'hint' }, 'This is your current term: the timer and deadlines use its courses.')
         : h('div', {},
@@ -464,7 +464,7 @@ export function courseSheet(ctx, key, opts = {}) {
         h('p', { class: 'muted' }, `${termName(cur.term)} · ${cur.credits} credits${cur.instructor ? ` · ${cur.instructor}` : ''}`),
         h('div', { class: 'segmented two' },
           h('button', { type: 'button', 'aria-pressed': String(field_ === 'grade'), onclick: () => { field_ = 'grade'; draw(); } }, 'Final grade'),
-          h('button', { type: 'button', 'aria-pressed': String(field_ === 'expected'), onclick: () => { field_ = 'expected'; draw(); } }, '✎ Expected')),
+          h('button', { type: 'button', 'aria-pressed': String(field_ === 'expected'), onclick: () => { field_ = 'expected'; draw(); } }, ico('pencil', { size: 15, width: 4 }), 'Expected')),
         h('p', { class: 'hint' }, ...parts(['Each box shows your ', { b: field_ === 'expected' ? 'projected' : 'cumulative' }, ` GPA with that grade (now ${P.fmtGpa(base)}). Tap again to clear.`])),
         grid,
         details || (details = detailsForm(ctx, () => cur, close)));

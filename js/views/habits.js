@@ -128,7 +128,7 @@ function buildCard(ctx, habit, idx) {
   }
 
   const status = h('div', { class: 'hc-status' });
-  if (mark === 'done') status.append(habit.autoRule ? 'Your study time secured it ✨' : 'Chain secured for today ✨');
+  if (mark === 'done') status.append(habit.autoRule ? 'Your study time secured it' : 'Chain secured for today');
   else if (mark === 'freeze') status.append('Frozen today: the chain is safe');
   else if (habit.schedule.type === 'weekly' && r.week) {
     const have = r.week.done + r.week.frozen;
@@ -222,7 +222,7 @@ async function onTick(ctx, id) {
     if (!wasAll && allDoneToday(ctx) && ctx.partyDay !== (ctx.day && ctx.day.today)) {
       const logo = document.querySelector('.top .app-logo');
       if (logo) A.happyLogo(logo);
-      if (!party) setTimeout(() => { SFX.play('coin'); toast(habitsOf(ctx.store.state).length > 1 ? 'Every chain done today! 🎉' : 'Chain done for today! 🎉'); }, 700);
+      if (!party) setTimeout(() => { SFX.play('coin'); toast(habitsOf(ctx.store.state).length > 1 ? 'Every chain done today!' : 'Chain done for today!'); }, 700);
     }
   });
   await setMark(ctx, habit, before.t, 'done', celebrated ? { celebrated } : {}); // after registering: saving re-renders at once
@@ -238,7 +238,7 @@ async function onFreeze(ctx, id) {
   ctx.afterRender(() => {
     const btn = freshCard(id)?.querySelector('.x-btn');
     if (!btn) return;
-    if (!was) { A.freezeIn(btn, btn.querySelector('.ico-snow')); toast('Frozen ❄ Your chain is safe today.'); } else A.squash(btn);
+    if (!was) { A.freezeIn(btn, btn.querySelector('.ico-snow')); toast('Frozen: your chain is safe today.'); } else A.squash(btn);
   });
   await setMark(ctx, habit, t, was ? null : 'freeze');
 }
@@ -299,7 +299,7 @@ export function renderChains(ctx) {
   const st = ctx.store.state;
   const hs = habitsOf(st);
   const t = today(st, Date.now());
-  const out = [pageHeader(ctx, { title: 'Chains', logo: 'x', eyebrow: hs.length && allDoneToday(ctx) ? 'Every chain done ✨' : D.formatLong(t) })];
+  const out = [pageHeader(ctx, { title: 'Chains', logo: 'x', eyebrow: hs.length && allDoneToday(ctx) ? 'Every chain done' : D.formatLong(t) })];
   if (!hs.length) {
     out.push(h('div', { class: 'empty-state' }, h('div', { class: 'empty-art' }, xLogo(120)),
       h('h2', {}, "Don't break the chain"),
@@ -322,14 +322,14 @@ export function chainsMini(ctx) {
     const v = view(ctx, habit);
     const mark = v.r.todayMark;
     const tickBtn = habit.autoRule
-      ? h('span', { class: `mini-x ${mark === 'done' ? 'done' : ''}`, title: `Ticks after ${ruleText(st, habit)}` }, mark === 'done' ? ico('x', { size: 22, stroke: '#fff', width: 7 }) : ico('timer', { size: 22, width: 4 }))
+      ? h('span', { class: `mini-x ${mark === 'done' ? 'done' : ''}`, title: `Ticks after ${ruleText(st, habit)}` }, mark === 'done' ? stickerX({ size: 30, color: '#ffffff', width: 7 }) : ico('timer', { size: 22, width: 4 }))
       : h('button', { type: 'button', class: `mini-x ${mark === 'done' ? 'done' : mark === 'freeze' ? 'frozen' : ''}`, 'aria-label': mark === 'done' ? `Undo ${habit.name}` : `Tick ${habit.name}`,
         onclick: () => onTick(ctx, habit.id) }, // same animation, sounds and milestone party as the big card
       mark === 'done' ? stickerX({ size: 30, color: '#ffffff', width: 7 }) : mark === 'freeze' ? ico('snow', { size: 22, width: 4 }) : ico('x', { size: 22, width: 5, cls: 'x-ghost' }));
     return h('div', { class: 'chain-mini', 'data-id': habit.id, style: { '--c': habit.color } },
       h('button', { type: 'button', class: 'cm-main', onclick: () => ctx.go('chains') },
         h('span', { class: 'cm-name' }, habit.name),
-        h('span', { class: 'cm-streak' }, ico('flame', { size: 18, width: 3.4 }), h('span', { class: 'pop-host' }, h('span', { class: 'cm-num' }, `${v.r.current}`)))),
+        h('span', { class: 'cm-streak' }, h('span', { class: 'pop-host' }, h('span', { class: 'cm-num' }, `${v.r.current}`)), h('span', { class: 'cm-unit' }, v.r.current === 1 ? ' day' : ' days'))),
       tickBtn);
   });
 }
@@ -433,13 +433,13 @@ export function calendarSheet(ctx, id, month) {
       body.replaceChildren(
         h('h3', {}, habit.name),
         h('p', { class: 'muted small' }, scheduleText(habit.schedule), habit.autoRule ? ` · ticks after ${ruleText(ctx.store.state, habit)}` : ''),
-        h('div', { class: 'sheet-stats' }, h('span', {}, `🔥 ${r.current} now`), h('span', {}, `🏆 best ${r.best}`), h('span', {}, `✕ ${r.totalDone} total`)),
+        h('div', { class: 'sheet-stats' }, h('span', {}, `${r.current} now`), h('span', {}, ico('trophy', { size: 14, width: 4 }), ` best ${r.best}`), h('span', {}, ico('x', { size: 14, width: 5 }), ` ${r.totalDone} total`)),
         h('div', { class: 'cal-head' },
           h('button', { type: 'button', class: 'round-btn', 'aria-label': 'Previous month', onclick: () => { mon = D.addMonths(mon, -1); fill(); } }, ico('chevL', { size: 20, width: 5 })),
           h('div', { class: 'cal-title' }, D.formatMonthYear(mon)),
           h('button', { type: 'button', class: 'round-btn', 'aria-label': 'Next month', disabled: mon >= D.monthStart(t), onclick: () => { mon = D.addMonths(mon, 1); fill(); } }, ico('chevR', { size: 20, width: 5 }))),
         grid,
-        h('p', { class: 'cal-legend' }, habit.autoRule ? 'Study days tick themselves. Tap a day to freeze it.' : 'Tap a day:  X  →  ❄ freeze  →  empty'),
+        h('p', { class: 'cal-legend' }, habit.autoRule ? 'Study days tick themselves. Tap a day to freeze it.' : 'Tap a day to cycle: X, then freeze, then empty.'),
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'secondary-btn', onclick: () => { close(); setTimeout(() => habitSheet(ctx, ctx.store.state.habits.get(id)), 240); } }, 'Edit chain'),
           h('button', { type: 'button', class: 'ghost-btn', onclick: close }, 'Close')));

@@ -86,20 +86,20 @@ export function emptyState(title, text, button, { art = semLogo(110) } = {}) {
     h('h2', {}, title), h('p', {}, text), button || null);
 }
 
-/** A friendly one-line empty note with a little sticker. */
-export function emptyNote(emoji, text, ...more) {
-  return h('p', { class: 'empty friendly' }, h('span', { class: 'empty-sticker', 'aria-hidden': 'true' }, emoji), h('span', {}, text, ...more));
+/** A friendly one-line empty note with a little line icon. */
+export function emptyNote(icon, text, ...more) {
+  return h('p', { class: 'empty friendly' }, h('span', { class: 'empty-sticker', 'aria-hidden': 'true' }, ico(icon, { size: 26 })), h('span', {}, text, ...more));
 }
 
 /**
  * Every tab's header: logo (the one that throws the "all done today" party), eyebrow, title,
- * doodle dots behind it, and optional buttons on the right.
+ * and optional buttons on the right.
  */
 export function pageHeader(ctx, { title, eyebrow, logo = 'sem', right = null }) {
   const done = ctx.day && ctx.day.all;
-  return h('header', { class: `top doodle${done ? ' all-done' : ''}` },
+  return h('header', { class: `top${done ? ' all-done' : ''}` },
     h('span', { class: `logo app-logo${logo === 'x' ? ' chains-logo' : ''}` }, logo === 'x' ? xLogo(52) : semLogo(52)),
-    h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, done ? 'All done today ✨' : eyebrow), h('h1', {}, title)),
+    h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, done ? 'All done today' : eyebrow), h('h1', {}, title)),
     right);
 }
 

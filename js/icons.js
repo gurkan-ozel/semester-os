@@ -37,6 +37,12 @@ const P = {
   pause: 'M18 12v24M30 12v24',
   stop: 'M14 14h20v20H14z',
   timer: 'M24 14a13 13 0 1 0 0.1 0zM24 20v8l4 3M20 6h8',
+  check: 'M10 25l9 9 19-20',
+  pencil: 'M30 9l9 9-20 20-11 2 2-11zM26 13l9 9',
+  expand: 'M28 9h11v11M39 9L27 21M20 39H9V28M9 39l12-12',
+  speaker: 'M9 19h7l10-8v26l-10-8H9zM32 18a8 8 0 0 1 0 12M36.5 13a14 14 0 0 1 0 22',
+  speakerOff: 'M9 19h7l10-8v26l-10-8H9zM32 19l9 10M41 19l-9 10',
+  target: 'M24 8a16 16 0 1 0 .1 0zM24 16a8 8 0 1 0 .1 0zM24 23.5v1',
   sparkle: 'M24 6c1.2 9.4 3.6 12 13 13.5-9.4 1.6-11.8 4.1-13 13.5-1.2-9.4-3.6-11.9-13-13.5 9.4-1.5 11.8-4.1 13-13.5z',
 };
 
@@ -66,6 +72,13 @@ export function icon(name, o = {}) {
   } else if (name === 'flame') {
     root.append(svg('path', { d: P.flame, fill: o.fill || '#ff8a3d' }));
     root.append(svg('path', { d: P.flameInner, fill: o.fill2 || '#ffd23f', 'stroke-width': w * 0.75 }));
+  } else if (name === 'stop') { // a filled rounded square, the same weight as pause's two bars
+    root.append(svg('rect', { x: 14, y: 14, width: 20, height: 20, rx: 5, fill: stroke === 'currentColor' ? 'currentColor' : stroke }));
+  } else if (name === 'play') {
+    root.append(svg('path', { d: P.play, fill: 'currentColor' }));
+  } else if (name === 'pause') {
+    root.append(svg('rect', { x: 14, y: 12, width: 7, height: 24, rx: 3, fill: 'currentColor', 'stroke-width': w * 0.6 }));
+    root.append(svg('rect', { x: 27, y: 12, width: 7, height: 24, rx: 3, fill: 'currentColor', 'stroke-width': w * 0.6 }));
   } else if (name === 'trophy') {
     root.append(svg('path', { d: P.trophy, fill: o.fill || 'none' }));
   } else if (name === 'chain') {

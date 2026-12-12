@@ -22,7 +22,7 @@ import { dayStatus, shouldCelebrate, studiedTodayMs, goalMinutes } from './model
 import { sessionsOf, deadlinesOf, habitsOf } from './views/common.js';
 import { flickerScene } from './views/focus.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'sparkle', render: renderToday },
@@ -122,7 +122,7 @@ async function party() {
     ], { duration: 1100, delay: 700, easing: 'cubic-bezier(.15, .85, .3, 1)', fill: 'backwards' }).finished.then(() => ring.remove()).catch(() => ring.remove());
     setTimeout(() => A.burst(c.x, c.y, { count: 16, spread: 1.3, color: '#ffd23f', kinds: ['x', 'x', 'star', 'heart', 'sparkle'] }), 1150);
   }
-  setTimeout(() => toast('All done today! Chains, deadlines and study goal 🎉'), 900);
+  setTimeout(() => toast('All done today: chains, deadlines and study goal.'), 900);
 }
 
 // ---------- daily goal reached (watched live, so a reload never repeats it) ----------
@@ -144,7 +144,7 @@ async function goalParty(st) {
   flickerScene();
   SFX.play('fanfare');
   await A.milestone({ n: whole ? min / 60 : min, unit: whole ? (min === 60 ? 'HOUR TODAY' : 'HOURS TODAY') : 'MINUTES TODAY', color: '#6a58e6',
-    title: 'Goal reached!', sub: 'Every window in the city is lit. Anything more is a bonus ✨' });
+    title: 'Goal reached!', sub: 'Every window in the city is lit. Anything more is a bonus.' });
 }
 
 /** Updates running clocks without re-rendering the page. */

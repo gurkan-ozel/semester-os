@@ -65,10 +65,10 @@ function soundBtn(ctx, { big = false } = {}) {
       Rain.setOn(next);
       const a = ctx.store.state.settings.active;
       if (next && a && a.runningSince != null) Rain.play();
-      if (next && !(a && a.runningSince != null)) toast('The rain plays while the timer runs 🌧');
+      if (next && !(a && a.runningSince != null)) toast('The rain plays while the timer runs.');
       ctx.render();
       if (overlay) renderOverlay(ctx);
-    } }, on ? '🌧 Sound on' : '🔇 Sound off');
+    } }, ico(on ? 'speaker' : 'speakerOff', { size: 18 }), on ? 'Sound on' : 'Sound off');
 }
 
 /** The scene card at the top of the Study tab. */
@@ -85,7 +85,7 @@ export function sceneCard(ctx) {
         h('span', { 'data-scene-progress': '' }, progressText(d))),
       h('div', { class: 'scene-actions' },
         soundBtn(ctx),
-        h('button', { type: 'button', class: 'mini-btn solid', onclick: () => openFocus(ctx) }, '⤢ Focus'))));
+        h('button', { type: 'button', class: 'mini-btn solid', onclick: () => openFocus(ctx) }, ico('expand', { size: 16, width: 4 }), 'Focus'))));
 }
 
 function goalSheet(ctx) {
@@ -149,8 +149,8 @@ export function renderOverlay(ctx) {
     h('div', { class: 'f-clock', 'data-focus-clock': '' }, a ? formatClock(SE.timerElapsed(a, Date.now())) : formatDuration(d.total)),
     h('div', { class: 'f-sub', 'data-scene-progress': '' }, progressText(d)),
     a ? h('div', { class: 'f-course' }, h('span', { class: 'dot' }), courseLabel(course)) : null,
-    Rain.isOn() ? h('label', { class: 'f-vol' }, '🔈', h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(Rain.volume()), 'aria-label': 'Rain volume',
-      oninput: (e) => Rain.setVolume(e.target.value) }), '🔊') : null,
+    Rain.isOn() ? h('label', { class: 'f-vol' }, ico('speakerOff', { size: 20 }), h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(Rain.volume()), 'aria-label': 'Rain volume',
+      oninput: (e) => Rain.setVolume(e.target.value) }), ico('speaker', { size: 20 })) : null,
     a ? h('div', { class: 'btn-row f-btns' },
       a.runningSince != null
         ? h('button', { class: 'secondary-btn', type: 'button', onclick: () => actions.pause() }, ico('pause', { size: 20 }), 'Pause')

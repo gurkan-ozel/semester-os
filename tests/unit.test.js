@@ -13,6 +13,7 @@ import { dayKey } from '../js/date.js';
 import * as P from '../js/model/plan.js';
 import { newCourse, planMove, PlanError } from '../js/model/plan-actions.js';
 import { dayStatus, shouldCelebrate, habitSettled } from '../js/model/day.js';
+import { skyAt, SKY } from '../js/scene-rain.js';
 
 const results = [];
 function test(name, fn) {
@@ -379,5 +380,14 @@ test('plan: moving a course re-points sessions, deadlines, chains, retakes and l
     eq(shouldCelebrate(false, null, T), false);
   });
 }
+
+test('rain scene sky follows the clock', () => {
+  const noon = skyAt(new Date(2026, 11, 12, 12, 0));
+  eq([noon.day, noon.night, !!noon.moon], [true, 0, false]);
+  eq([Math.round(noon.sun.y), Math.round(noon.sun.x)], [SKY.peak, Math.round((SKY.x0 + SKY.x1) / 2)]);
+  const late = skyAt(new Date(2026, 11, 12, 22, 40));
+  eq([late.day, late.night, !!late.sun], [false, 1, false]);
+  ok(skyAt(new Date(2026, 11, 12, 18, 0)).dusk === 1, 'sunset is full dusk');
+});
 
 export { results };

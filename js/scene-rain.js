@@ -1,25 +1,24 @@
-// "Yağmur" (rain) focus scene, ported from Ders Zamanı 1.5.4 (js/scenes.js, rain + skyAt).
-// A desk by a rainy window: the sun and moon follow the real clock (day/night cycle), and the
-// city's windows light up one by one as today's study time fills the daily goal.
+// "Yağmur" (rain) focus scene, 1.3: drawn in the app's Cozy Cartoon language with painterly
+// brushwork: thick ink outlines, flat pastel fills, swirling dabbed sky strokes, short slanted
+// rain dashes, dashed halos around the sun/moon and the lamp, hatched walls and buildings.
+// The sun and moon follow the real clock (day, dusk, night) and the city's windows light up one
+// by one as today's study time fills the daily goal.
 // Plain SVG built with createElementNS; motion is CSS transform/opacity only (styles.css → .scn).
 // update(d): d = { now, progress 0…1, color (active course), colors (today's courses) }.
 
 const NS = 'http://www.w3.org/2000/svg';
+const INK = '#24212d';
 let uid = 0;
 
-// s("rect", { x: 1, cls: "a", cc: "#fff" }, parent) — cc: course colour (CSS variable --cc)
-function s(tag, attrs = {}, parent, text) {
+// s("rect", { x: 1, cls: "a" }, parent)
+function s(tag, attrs = {}, parent) {
   const n = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null) continue;
     if (k === 'cls') n.setAttribute('class', v);
-    else if (k === 'cc') n.style.setProperty('--cc', v);
     else if (k === 'delay') n.style.animationDelay = v;
-    else if (k === 'dur') n.style.animationDuration = v;
-    else if (k === 'dx') n.style.setProperty('--dx', v);
     else n.setAttribute(k, String(v));
   }
-  if (text != null) n.textContent = text;
   if (parent) parent.appendChild(n);
   return n;
 }
@@ -30,12 +29,13 @@ function rng(seed) {
 }
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const f1 = (v) => v.toFixed(1);
 
 // ============ Day cycle ============
 // The sun rises at 06:00, peaks at 12:00 and sets at 18:00; at night the moon follows the same arc.
 // night: 0 = day, 1 = night (soft ±30 min transition around sunrise/sunset). dusk: twilight tint.
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-export const SKY = { rise: 6, set: 18, x0: 56, x1: 305, horizon: 204, peak: 72 };
+export const SKY = { rise: 6, set: 18, x0: 74, x1: 290, horizon: 196, peak: 78 };
 export function skyAt(date) {
   const h = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
   const { rise, set, x0, x1, horizon, peak } = SKY;
@@ -48,130 +48,214 @@ export function skyAt(date) {
   return { h, day, t, night, dusk, sun: day ? arc(t) : null, moon: day ? null : arc(t) };
 }
 
-// ============ The rainy room ============
-function rain() {
-  const p = `lf${++uid}`;
-  const R = rng(7);
-  const root = s('svg', { viewBox: '0 0 361 420', cls: 'scn scn-rain', role: 'img', preserveAspectRatio: 'xMidYMid meet' });
-  const defs = s('defs', {}, root);
-  const lg = (id, a, b) => { const g = s('linearGradient', { id: `${p}-${id}`, x1: 0, y1: 0, x2: 0, y2: 1 }, defs); s('stop', { offset: 0, 'stop-color': a }, g); s('stop', { offset: 1, 'stop-color': b }, g); };
-  lg('wall', 'var(--wall-a)', 'var(--wall-b)');
-  lg('sky', 'var(--sky-a)', 'var(--sky-b)');
-  const glow = s('radialGradient', { id: `${p}-glow` }, defs);
-  s('stop', { offset: 0, 'stop-color': 'var(--glow)', 'stop-opacity': '.75' }, glow);
-  s('stop', { offset: '.55', 'stop-color': 'var(--glow)', 'stop-opacity': '.22' }, glow);
-  s('stop', { offset: 1, 'stop-color': 'var(--glow)', 'stop-opacity': 0 }, glow);
-  const sun = s('radialGradient', { id: `${p}-sun` }, defs);
-  s('stop', { offset: 0, 'stop-color': 'var(--sun)' }, sun);
-  s('stop', { offset: '.6', 'stop-color': 'var(--sun)', 'stop-opacity': '.5' }, sun);
-  s('stop', { offset: 1, 'stop-color': 'var(--sun)', 'stop-opacity': 0 }, sun);
-  const moonG = s('radialGradient', { id: `${p}-moon` }, defs);
-  s('stop', { offset: 0, 'stop-color': '#fff6d8', 'stop-opacity': '.55' }, moonG);
-  s('stop', { offset: 1, 'stop-color': '#fff6d8', 'stop-opacity': 0 }, moonG);
-  lg('night', '#0e1230', '#2b2552');
-  const lampG = s('radialGradient', { id: `${p}-lamp` }, defs);
-  s('stop', { offset: 0, 'stop-color': 'var(--glow)', 'stop-opacity': '.55' }, lampG);
-  s('stop', { offset: '.5', 'stop-color': 'var(--glow)', 'stop-opacity': '.18' }, lampG);
-  s('stop', { offset: 1, 'stop-color': 'var(--glow)', 'stop-opacity': 0 }, lampG);
-  const win = s('clipPath', { id: `${p}-win` }, defs); s('rect', { x: 48, y: 38, width: 265, height: 196, rx: 16 }, win);
-  const flt = s('filter', { id: `${p}-soft`, x: '-20%', y: '-20%', width: '140%', height: '140%' }, defs);
-  s('feDropShadow', { dx: 0, dy: 6, stdDeviation: 6, 'flood-color': '#342454', 'flood-opacity': '.14' }, flt);
+// The glass: everything outside is the room, everything inside is weather.
+const G = { x: 50, y: 40, w: 261, h: 192, r: 16 };
 
-  s('rect', { width: 361, height: 420, fill: `url(#${p}-wall)` }, root);
-  s('rect', { x: 38, y: 28, width: 285, height: 216, rx: 24, fill: 'var(--frame)', filter: `url(#${p}-soft)` }, root);
-  const sky = s('g', { 'clip-path': `url(#${p}-win)` }, root);
-  s('rect', { x: 48, y: 38, width: 265, height: 196, fill: `url(#${p}-sky)` }, sky);
-  // gece gökyüzü + alacakaranlık (opaklıkları saate göre)
-  const nightSky = s('rect', { cls: 'night-sky', x: 48, y: 38, width: 265, height: 196, fill: `url(#${p}-night)`, opacity: 0 }, sky);
-  const duskSky = s('rect', { cls: 'dusk-sky', x: 48, y: 38, width: 265, height: 196, fill: '#ff9a6b', opacity: 0 }, sky);
-  const stars = s('g', { cls: 'stars', opacity: 0 }, sky);
-  const RSt = rng(23);
-  for (let i = 0; i < 26; i++) s('circle', { cls: i % 3 ? 'star' : 'star tw2', cx: (52 + RSt() * 257).toFixed(1), cy: (42 + RSt() * 120).toFixed(1), r: (0.6 + RSt() * 0.9).toFixed(2), fill: '#fff', delay: `${-RSt() * 4}s` }, stars);
-  const sunG = s('g', { cls: 'sun-g', opacity: 0 }, sky);
-  s('circle', { r: 46, fill: `url(#${p}-sun)` }, sunG);
-  s('circle', { r: 17, fill: 'var(--sun)' }, sunG);
-  const moonEl = s('g', { cls: 'moon-g', opacity: 0 }, sky);
-  s('circle', { r: 40, fill: `url(#${p}-moon)` }, moonEl);
-  s('circle', { r: 14, fill: '#f6f1dc' }, moonEl);
-  s('circle', { cx: -4, cy: -3, r: 3.2, fill: '#cfc8ae', opacity: '.55' }, moonEl);
-  s('circle', { cx: 5, cy: 4, r: 2.2, fill: '#cfc8ae', opacity: '.5' }, moonEl);
-  s('circle', { cx: 3, cy: -7, r: 1.4, fill: '#cfc8ae', opacity: '.45' }, moonEl);
-  const far = s('g', { fill: 'var(--bld-far)' }, sky), near = s('g', { fill: 'var(--bld-near)' }, sky);
-  const lights = s('g', {}, sky);
-  [[44, 150, 30], [72, 128, 26], [96, 160, 34], [128, 118, 24], [150, 146, 32], [184, 132, 28], [210, 108, 22], [230, 150, 30], [258, 126, 30], [286, 140, 34]]
-    .forEach(([x, y, w]) => s('rect', { x, y, width: w, height: 240 - y, rx: 4 }, far));
-  const wins = [];
-  [[40, 182, 44], [86, 166, 38], [126, 196, 30], [158, 174, 46], [206, 188, 34], [242, 160, 40], [284, 184, 36]].forEach(([x, y, w]) => {
-    s('rect', { x, y, width: w, height: 240 - y, rx: 6 }, near);
-    for (let wy = y + 10; wy < 226; wy += 13) for (let wx = x + 7; wx + 6 < x + w - 3; wx += 11) wins.push([wx, wy]);
-  });
-  // deterministik karışık sıra: hedefe yaklaştıkça sırayla yanar
-  const order = wins.map((w, i) => [w, (Math.sin(i * 12.9898) * 43758.5453) % 1]).sort((a, b) => a[1] - b[1]).map((a) => a[0]);
-  const winEls = order.map(([x, y], i) => s('rect', { x, y, width: 6, height: 8, rx: 1.5, cls: 'win', delay: `${-i * 0.37}s` }, lights));
-  const rainG = (cls, n, len, w) => {
-    const g = s('g', { cls, stroke: 'var(--rain)', 'stroke-width': w, 'stroke-linecap': 'round' }, sky);
-    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const x = 48 + R() * 265, y = 38 + R() * 204 + k * 204; s('line', { x1: x, y1: y, x2: x - 2, y2: y + len }, g); }
-  };
-  rainG('rain-b', 34, 9, 1.2); rainG('rain-a', 26, 14, 1.6);
-  const drop = (cls, cx, cy, r) => { const g = s('g', { cls }, sky); s('circle', { cx, cy, r, fill: '#fff', opacity: '.7' }, g); s('path', { d: `M${cx} ${cy - r - 1} v-13`, stroke: '#fff', 'stroke-opacity': '.25', 'stroke-width': 2, 'stroke-linecap': 'round' }, g); };
-  drop('drop', 96, 70, 3.2); drop('drop b', 214, 60, 2.6);
-  s('rect', { x: 177.5, y: 38, width: 6, height: 196, rx: 3, fill: 'var(--frame)' }, root);
-  s('rect', { x: 48, y: 38, width: 265, height: 196, rx: 16, fill: 'none', stroke: 'var(--frame-edge)', 'stroke-width': 2 }, root);
-  // ışık zinciri (kuadratik eğri üzerinde noktalar)
-  s('path', { d: 'M46 42 Q113 80 180.5 52 T315 42', fill: 'none', stroke: 'var(--muted)', 'stroke-opacity': '.55', 'stroke-width': 1.5 }, root);
-  const bulbs = s('g', {}, root);
-  const BC = ['#ffd27a', '#ff9fb0', '#9ee6d9', '#c7bcff'];
-  const qb = (t, a, c, b) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b;
-  for (let i = 0; i < 12; i++) {
-    const u = (i + 0.5) / 12 * 2;
-    const [x, y] = u < 1 ? [qb(u, 46, 113, 180.5), qb(u, 42, 80, 52)] : [qb(u - 1, 180.5, 248, 315), qb(u - 1, 52, 24, 42)];
-    s('rect', { x: x - 1.5, y, width: 3, height: 3, fill: 'var(--muted)', opacity: '.6' }, bulbs);
-    s('circle', { cx: x, cy: y + 7, r: 8.5, fill: BC[i % 4], cls: 'halo', delay: `${-i * 0.7}s` }, bulbs);
-    s('ellipse', { cx: x, cy: y + 7, rx: 3.6, ry: 4.6, fill: BC[i % 4], cls: 'bulb', delay: `${-i * 0.7}s` }, bulbs);
+/** A line drawn as an ink outline with a colour core (the app's "sticker" stroke). */
+function inkLine(d, color, w, parent, extra = {}) {
+  const g = s('g', extra, parent);
+  s('path', { d, fill: 'none', stroke: INK, 'stroke-width': w + 4.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+  const core = s('path', { d, fill: 'none', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+  core.style.stroke = color; // a style, so var(--cc) works too
+  return g;
+}
+
+/** Short brush dabs scattered over a box, as one path (cheap to draw). */
+function hatch(R, { x, y, w, h, step = 14, len = 7, ang = -0.5, jitter = 4, skip = null }) {
+  let d = '';
+  for (let yy = y + step / 2; yy < y + h; yy += step) {
+    const off = (Math.round(yy / step) % 2) * (step / 2);
+    for (let xx = x + off + step / 2; xx < x + w; xx += step) {
+      const px = xx + (R() - 0.5) * jitter, py = yy + (R() - 0.5) * jitter;
+      if (skip && skip(px, py)) continue;
+      const a = ang + (R() - 0.5) * 0.5;
+      d += `M${f1(px)} ${f1(py)}l${f1(Math.cos(a) * len)} ${f1(Math.sin(a) * len)}`;
+    }
   }
-  s('rect', { x: 28, y: 240, width: 305, height: 14, rx: 7, fill: 'var(--frame)', filter: `url(#${p}-soft)` }, root);
-  // saksı
-  s('path', { cls: 'leaf', d: 'M66 236 q-22 -12 -20 -34 q18 6 20 34z', fill: '#3fa37a' }, root);
-  s('path', { cls: 'leaf b', d: 'M66 236 q10 -26 30 -30 q-2 22 -30 30z', fill: '#2f8f69' }, root);
-  s('path', { cls: 'leaf', d: 'M66 236 q-2 -30 8 -42 q8 20 -8 42z', fill: '#49b689' }, root);
-  s('path', { d: 'M52 228 h28 l-3 14 a4 4 0 0 1 -4 3 h-14 a4 4 0 0 1 -4 -3z', fill: '#e8846b' }, root);
-  const lampOn = [s('circle', { cls: 'glow', cx: 118, cy: 318, r: 120, fill: `url(#${p}-glow)` }, root)];
-  // masa
-  s('rect', { x: 0, y: 318, width: 361, height: 16, rx: 4, fill: 'var(--desk)' }, root);
-  s('rect', { x: 0, y: 332, width: 361, height: 88, fill: 'var(--desk-front)' }, root);
-  s('rect', { x: 0, y: 332, width: 361, height: 3, fill: '#000', opacity: '.06' }, root);
-  s('rect', { x: 196, y: 352, width: 142, height: 48, rx: 12, fill: '#000', opacity: '.05' }, root);
-  s('rect', { x: 250, y: 370, width: 34, height: 8, rx: 4, fill: '#000', opacity: '.12' }, root);
-  s('rect', { x: 22, y: 352, width: 150, height: 48, rx: 12, fill: '#000', opacity: '.05' }, root);
-  s('rect', { x: 80, y: 370, width: 34, height: 8, rx: 4, fill: '#000', opacity: '.12' }, root);
-  // lamba
-  s('ellipse', { cx: 64, cy: 318, rx: 24, ry: 6, fill: 'var(--lamp)' }, root);
-  s('path', { d: 'M64 316 L86 262 L118 252', fill: 'none', stroke: 'var(--lamp)', 'stroke-width': 6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, root);
-  s('circle', { cx: 86, cy: 262, r: 5, fill: 'var(--lamp)' }, root);
-  s('path', { d: 'M104 236 l34 6 a6 6 0 0 1 4 9 l-12 18 a40 40 0 0 1 -40 -8z', fill: 'var(--lamp)' }, root);
-  lampOn.push(s('ellipse', { cls: 'glow', cx: 112, cy: 264, rx: 18, ry: 6, transform: 'rotate(30 112 264)', fill: 'var(--glow)' }, root));
-  // kitap (ayraç aktif dersin renginde)
-  s('path', { d: 'M128 322 q28 -10 52 -2 v8 q-24 -8 -52 2z', fill: 'var(--page-c)' }, root);
-  s('path', { d: 'M180 320 q24 -8 52 2 v8 q-28 -10 -52 -2z', fill: 'var(--page-c)', opacity: '.92' }, root);
-  s('path', { d: 'M140 318 q16 -5 32 -2 M190 316 q16 -3 32 2', stroke: 'var(--muted)', 'stroke-opacity': '.35', 'stroke-width': 1.4, fill: 'none', 'stroke-linecap': 'round' }, root);
-  const mark = s('rect', { cls: 'ccf', x: 150, y: 327, width: 64, height: 4, rx: 2, opacity: '.85' }, root);
-  // kupa + buhar
-  ['M244 288 q-6 -8 0 -16 t0 -16', 'M254 290 q6 -8 0 -16 t0 -16', 'M249 292 q-5 -7 0 -14 t0 -14'].forEach((d, i) =>
-    s('path', { cls: `steam ${['', 'b', 'c'][i]}`, d, fill: 'none', stroke: 'var(--fg)', 'stroke-opacity': i === 2 ? '.22' : '.28', 'stroke-width': i === 2 ? 2.5 : 3, 'stroke-linecap': 'round' }, root));
-  const mug = s('path', { cls: 'ccf', d: 'M232 292 h34 v22 a8 8 0 0 1 -8 8 h-18 a8 8 0 0 1 -8 -8z' }, root);
-  const handle = s('path', { cls: 'ccs', d: 'M266 298 a8 8 0 0 1 0 16', fill: 'none', 'stroke-width': 5 }, root);
-  s('rect', { x: 236, y: 296, width: 6, height: 16, rx: 3, fill: '#fff', opacity: '.35' }, root);
-  // kedi (arkadan, pencereye bakıyor)
-  s('path', { cls: 'tail', d: 'M314 314 q30 4 30 -22 q0 -14 -10 -18', fill: 'none', stroke: 'var(--cat)', 'stroke-width': 9, 'stroke-linecap': 'round' }, root);
-  s('ellipse', { cx: 298, cy: 292, rx: 27, ry: 30, fill: 'var(--cat)' }, root);
-  s('ellipse', { cx: 298, cy: 318, rx: 30, ry: 6, fill: 'var(--cat)' }, root);
-  s('circle', { cx: 298, cy: 254, r: 19, fill: 'var(--cat)' }, root);
-  s('path', { d: 'M283 247 l-2 -20 l15 11z', fill: 'var(--cat)' }, root);
-  s('path', { cls: 'ear', d: 'M313 247 l2 -20 l-15 11z', fill: 'var(--cat)' }, root);
-  // gece: oda loşlaşır (pencere hariç), masa lambası ışığı ve süsler karartmanın üstünde kalır
-  s('path', { cls: 'room-dim', d: 'M0 0 H361 V420 H0z M64 38 H297 a16 16 0 0 1 16 16 V218 a16 16 0 0 1 -16 16 H64 a16 16 0 0 1 -16 -16 V54 a16 16 0 0 1 16 -16z', 'fill-rule': 'evenodd', fill: '#0b0d22' }, root);
-  lampOn.push(s('ellipse', { cls: 'lamp-pool', cx: 128, cy: 300, rx: 150, ry: 96, fill: `url(#${p}-lamp)` }, root));
-  root.appendChild(bulbs);
+  return d;
+}
+
+function rain() {
+  const p = `rs${++uid}`;
+  const R = rng(11);
+  const root = s('svg', { viewBox: '0 0 361 420', class: 'scn scn-rain', role: 'img', preserveAspectRatio: 'xMidYMid meet' });
+  root.setAttribute('class', 'scn scn-rain');
+  const defs = s('defs', {}, root);
+  const clip = s('clipPath', { id: `${p}-glass` }, defs);
+  s('rect', { x: G.x, y: G.y, width: G.w, height: G.h, rx: G.r }, clip);
+  const dg = s('linearGradient', { id: `${p}-dusk`, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  s('stop', { offset: 0, 'stop-color': '#a996ee' }, dg);
+  s('stop', { offset: '.55', 'stop-color': '#ff9fb0' }, dg);
+  s('stop', { offset: 1, 'stop-color': '#ffc27a' }, dg);
+  const pool = s('radialGradient', { id: `${p}-pool` }, defs);
+  s('stop', { offset: 0, 'stop-color': '#ffd23f', 'stop-opacity': '.42' }, pool);
+  s('stop', { offset: '.6', 'stop-color': '#ffd23f', 'stop-opacity': '.12' }, pool);
+  s('stop', { offset: 1, 'stop-color': '#ffd23f', 'stop-opacity': 0 }, pool);
+
+  // ---- wall with rhythmic brush dabs ----
+  s('rect', { width: 361, height: 420, cls: 'wall' }, root);
+  const inGlassFrame = (x, y) => x > 28 && x < 333 && y > 18 && y < 262;
+  s('path', { cls: 'wall-dabs', d: hatch(R, { x: 0, y: 0, w: 361, h: 318, step: 17, len: 8, ang: -0.6, skip: inGlassFrame }), fill: 'none', 'stroke-width': 3.2, 'stroke-linecap': 'round' }, root);
+
+  // ---- window frame ----
+  s('rect', { x: 34, y: 24, width: 293, height: 224, rx: 26, cls: 'frame', stroke: INK, 'stroke-width': 4 }, root);
+
+  // ---- the weather, clipped to the glass ----
+  const sky = s('g', { 'clip-path': `url(#${p}-glass)` }, root);
+  s('rect', { x: G.x, y: G.y, width: G.w, height: G.h, cls: 'sky-day' }, sky);
+  const nightSky = s('rect', { x: G.x, y: G.y, width: G.w, height: G.h, cls: 'sky-night', opacity: 0 }, sky);
+  const duskSky = s('rect', { x: G.x, y: G.y, width: G.w, height: G.h, cls: 'sky-dusk', fill: `url(#${p}-dusk)`, opacity: 0 }, sky);
+
+  // swirling brush strokes (two tones, dabbed with dashes), drifting slowly
+  const swirls = s('g', { cls: 'swirls' }, sky);
+  const SW = [
+    'M30 74 C 62 58, 92 92, 128 76 S 176 52, 204 70 C 222 82, 242 80, 252 66 a14 12 0 1 0 -22 -6',
+    'M34 112 C 76 98, 108 126, 150 110 S 214 86, 252 104 S 300 118, 340 100',
+    'M60 146 C 96 134, 120 156, 160 144 S 214 130, 238 140',
+    'M268 60 a18 15 0 1 1 -20 20 a10 8 0 1 1 12 -10',
+  ];
+  SW.forEach((d, i) => {
+    s('path', { d, cls: 'sw-a', fill: 'none', 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-dasharray': i % 2 ? '16 9' : '22 8' }, swirls);
+    s('path', { d, cls: 'sw-b', fill: 'none', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-dasharray': '9 14', 'stroke-dashoffset': 7, transform: 'translate(0 5)' }, swirls);
+  });
+
+  // stars: little ink-outlined sparkles with dashed halos (night only)
+  const stars = s('g', { cls: 'stars', opacity: 0 }, sky);
+  const RS = rng(23);
+  [[88, 60], [150, 50], [206, 98], [118, 122], [244, 52], [284, 130], [70, 100]].forEach(([x, y], i) => {
+    const g = s('g', { transform: `translate(${x} ${y})` }, stars);
+    if (i % 2 === 0) s('circle', { r: 9, fill: 'none', stroke: '#fff1a8', 'stroke-width': 2.2, 'stroke-dasharray': '3 4', cls: 'star-ring fb', delay: `${-RS() * 6}s` }, g);
+    s('path', { d: 'M0 -6 L1.6 -1.6 6 0 1.6 1.6 0 6 -1.6 1.6 -6 0 -1.6 -1.6Z', fill: '#fff6c4', stroke: INK, 'stroke-width': 1.4, 'stroke-linejoin': 'round', cls: 'star', delay: `${-RS() * 4}s` }, g);
+  });
+  for (let i = 0; i < 16; i++) s('circle', { cx: f1(56 + RS() * 250), cy: f1(46 + RS() * 110), r: f1(1 + RS()), fill: '#fff6c4', cls: 'star dot', delay: `${-RS() * 4}s` }, stars);
+
+  // sun and moon: a flat disc with an ink outline inside rings of short dashed strokes
+  const halo = (g, colors) => {
+    colors.forEach(([r, c, w, dash, op], i) => s('circle', { r, fill: 'none', stroke: c, 'stroke-width': w, 'stroke-dasharray': dash, 'stroke-linecap': 'round', opacity: op, cls: `ring fb ${i % 2 ? 'ccw' : 'cw'}` }, g));
+  };
+  const sunG = s('g', { cls: 'sun-g', opacity: 0 }, sky);
+  halo(sunG, [[25, '#ffd23f', 5, '7 6', 0.95], [35, '#fff3b8', 4, '5 8', 0.75], [45, '#ffffff', 3, '3 9', 0.5]]);
+  s('circle', { r: 15, fill: '#ffd23f', stroke: INK, 'stroke-width': 3 }, sunG);
+  s('path', { d: 'M-8 -4 a9 9 0 0 1 7 -6', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round', fill: 'none', opacity: 0.8 }, sunG);
+  const moonG = s('g', { cls: 'moon-g', opacity: 0 }, sky);
+  halo(moonG, [[23, '#fff1a8', 4.5, '6 7', 0.9], [33, '#c9d4ff', 3.5, '4 9', 0.65], [43, '#fff1a8', 2.5, '3 10', 0.4]]);
+  s('circle', { r: 14, fill: '#fff6cc', stroke: INK, 'stroke-width': 3 }, moonG);
+  s('path', { d: 'M3 -10 a11 11 0 0 1 0 20 a14 14 0 0 0 0 -20z', fill: '#f0dd96' }, moonG);
+  s('circle', { cx: -4, cy: -2, r: 2.4, fill: '#e6d488' }, moonG);
+
+  // the city: far row, then near row with hatching and windows
+  const far = s('g', { cls: 'bld far' }, sky);
+  const near = s('g', { cls: 'bld near' }, sky);
+  const lights = s('g', {}, sky);
+  const bldPath = (x, y, w, tilt) => `M${x} 240 V${y + tilt} Q${x + w / 2} ${y - 3} ${x + w} ${y - tilt} V240Z`;
+  [[46, 176, 30, 2], [74, 156, 26, -3], [98, 184, 32, 2], [128, 146, 24, 3], [150, 172, 32, -2], [182, 158, 28, 2], [208, 140, 22, -3], [228, 174, 30, 2], [256, 152, 30, -2], [284, 166, 34, 3]]
+    .forEach(([x, y, w, t]) => s('path', { d: bldPath(x, y, w, t), stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, far));
+  const wins = [];
+  let nearHatch = '';
+  const RH = rng(41);
+  [[40, 196, 46, 2], [86, 180, 40, -3], [128, 206, 32, 2], [160, 186, 48, -2], [208, 200, 36, 3], [244, 176, 42, -2], [286, 196, 38, 2]].forEach(([x, y, w, t]) => {
+    s('path', { d: bldPath(x, y, w, t), stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, near);
+    nearHatch += hatch(RH, { x: x + 2, y: y + 6, w: w - 4, h: 236 - y, step: 9, len: 5, ang: -1.45, jitter: 2 });
+    for (let wy = y + 10; wy < 226; wy += 13) for (let wx = x + 7; wx + 7 < x + w - 3; wx += 12) wins.push([wx, wy]);
+  });
+  s('path', { d: nearHatch, cls: 'bld-hatch', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round' }, near);
+  // deterministic shuffled order: windows light up one by one as the goal fills
+  const order = wins.map((w, i) => [w, (Math.sin(i * 12.9898) * 43758.5453) % 1]).sort((a, b) => a[1] - b[1]).map((a) => a[0]);
+  const winEls = order.map(([x, y]) => s('rect', { x, y, width: 7, height: 9, rx: 2, cls: 'win', stroke: INK, 'stroke-width': 1.4 }, lights));
+
+  // rain: short slanted dashes; two stacked copies loop seamlessly along the slant
+  const RISE = 200, RUN = 73; // the copy above sits RUN px to the right
+  const rainLayer = (cls, n, len, w) => {
+    const g = s('g', { cls }, sky);
+    let d = '';
+    for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) {
+      const x = 40 + R() * 350 + k * RUN, y = 34 + R() * RISE - k * RISE;
+      d += `M${f1(x)} ${f1(y)}l${f1(-len * 0.36)} ${f1(len)}`;
+    }
+    s('path', { d, fill: 'none', 'stroke-width': w, 'stroke-linecap': 'round', cls: 'rain-stroke' }, g);
+  };
+  rainLayer('rain-b', 46, 9, 2.4);
+  rainLayer('rain-a', 34, 14, 3.4);
+
+  // glass edge + mullion
+  s('rect', { x: G.x, y: G.y, width: G.w, height: G.h, rx: G.r, fill: 'none', stroke: INK, 'stroke-width': 3 }, root);
+  s('rect', { x: 176.5, y: 40, width: 8, height: 192, rx: 3, cls: 'frame', stroke: INK, 'stroke-width': 2.5 }, root);
+  s('path', { d: 'M62 52 q30 -6 52 4 M206 50 q24 -5 40 2', fill: 'none', stroke: '#ffffff', 'stroke-width': 3.5, 'stroke-linecap': 'round', opacity: 0.5 }, root);
+
+  // sill
+  s('rect', { x: 22, y: 240, width: 317, height: 16, rx: 8, cls: 'frame', stroke: INK, 'stroke-width': 3.5 }, root);
+
+  // plant on the sill
+  const plant = s('g', { cls: 'plant' }, root);
+  [['M72 230 q-26 -10 -26 -36 q22 6 26 36z', 'leaf a'], ['M72 230 q8 -30 32 -34 q0 24 -32 34z', 'leaf b'], ['M72 230 q-6 -34 8 -48 q10 24 -8 48z', 'leaf c']].forEach(([d, cls]) => {
+    const g = s('g', { cls }, plant);
+    s('path', { d, fill: cls.endsWith('b') ? '#2f9e85' : '#3fbf9f', stroke: INK, 'stroke-width': 2.6, 'stroke-linejoin': 'round' }, g);
+  });
+  s('path', { d: 'M72 230 l-14 -22 M72 230 l18 -20 M72 230 l3 -30', stroke: INK, 'stroke-width': 1.6, 'stroke-linecap': 'round', fill: 'none', opacity: 0.45 }, plant);
+  s('path', { d: 'M56 222 h32 l-4 18 h-24z', fill: '#ff8a6b', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, root);
+  s('path', { d: 'M54 220 h36', stroke: INK, 'stroke-width': 3, 'stroke-linecap': 'round' }, root);
+
+  // lamp glow at night: soft pool + dashed halo rings around the bulb
+  const lampOn = [];
+  lampOn.push(s('ellipse', { cls: 'lamp-pool', cx: 128, cy: 306, rx: 150, ry: 96, fill: `url(#${p}-pool)` }, root));
+
+  // desk
+  s('rect', { x: -6, y: 318, width: 373, height: 20, rx: 6, cls: 'desk-top', stroke: INK, 'stroke-width': 3.5 }, root);
+  s('rect', { x: -6, y: 336, width: 373, height: 90, cls: 'desk-front', stroke: INK, 'stroke-width': 3.5 }, root);
+  s('path', { d: hatch(rng(5), { x: 0, y: 342, w: 361, h: 74, step: 15, len: 10, ang: 0, jitter: 3, skip: (x, y) => (y > 350 && y < 404 && ((x > 20 && x < 172) || (x > 192 && x < 342))) }), cls: 'grain', fill: 'none', 'stroke-width': 2.6, 'stroke-linecap': 'round' }, root);
+  for (const x of [22, 194]) {
+    s('rect', { x, y: 352, width: 148, height: 50, rx: 12, cls: 'drawer', stroke: INK, 'stroke-width': 3 }, root);
+    s('rect', { x: x + 56, y: 372, width: 36, height: 9, rx: 4.5, fill: INK }, root);
+  }
+
+  // lamp
+  s('ellipse', { cx: 64, cy: 318, rx: 26, ry: 7, fill: '#6a58e6', stroke: INK, 'stroke-width': 3 }, root);
+  inkLine('M64 314 L84 270 L110 246', '#6a58e6', 6, root);
+  s('circle', { cx: 84, cy: 270, r: 5.5, fill: '#6a58e6', stroke: INK, 'stroke-width': 2.5 }, root);
+  const lampHalo = s('g', { cls: 'lamp-halo', transform: 'translate(124 271)' }, root);
+  halo(lampHalo, [[14, '#ffd23f', 4, '5 5', 0.95], [24, '#fff3b8', 3.5, '4 7', 0.7], [34, '#ffd23f', 2.5, '3 9', 0.45]]);
+  lampOn.push(lampHalo);
+  // cone shade tilted toward the book, with the bulb peeking out of its mouth
+  const shade = s('g', { transform: 'translate(118 258) rotate(-30)' }, root);
+  const bulb = s('ellipse', { cx: 0, cy: 12, rx: 13, ry: 5, cls: 'bulb', stroke: INK, 'stroke-width': 2.5 }, shade);
+  s('path', { d: 'M-8 -17 H8 L23 9 Q0 17 -23 9 Z', fill: '#6a58e6', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, shade);
+  s('path', { d: 'M-4 -11 L-13 4', stroke: '#fff', 'stroke-width': 3, 'stroke-linecap': 'round', opacity: 0.45 }, shade);
+  s('rect', { x: -5, y: -23, width: 10, height: 7, rx: 3, fill: '#6a58e6', stroke: INK, 'stroke-width': 2.5 }, shade);
+
+  // open book with a bookmark in the active course's colour
+  s('path', { d: 'M140 320 q22 -16 44 -8 q22 -8 44 8 z', fill: '#e9e2f7', stroke: INK, 'stroke-width': 2.6, 'stroke-linejoin': 'round' }, root);
+  s('path', { d: 'M144 316 q20 -18 40 -10 v12 q-20 -8 -40 -2z', fill: '#fffdf8', stroke: INK, 'stroke-width': 2.6, 'stroke-linejoin': 'round' }, root);
+  s('path', { d: 'M184 306 q20 -8 40 10 v0 q-20 -6 -40 2z', fill: '#fffaf0', stroke: INK, 'stroke-width': 2.6, 'stroke-linejoin': 'round' }, root);
+  s('path', { d: 'M152 310 q12 -8 26 -6 M152 315 q12 -6 26 -5 M190 306 q14 -2 26 6 M190 311 q14 -1 26 5', stroke: INK, 'stroke-opacity': '.3', 'stroke-width': 1.6, fill: 'none', 'stroke-linecap': 'round' }, root);
+  const mark = s('path', { d: 'M181 314 v18 l4 -4 l4 4 v-19z', cls: 'ccf', stroke: INK, 'stroke-width': 2, 'stroke-linejoin': 'round' }, root);
+
+  // mug + steam
+  const mugG = s('g', { transform: 'translate(-16 0)' }, root);
+  ['M242 286 q-6 -8 0 -16 t0 -16', 'M254 288 q6 -8 0 -16 t0 -16', 'M248 290 q-5 -7 0 -14 t0 -14'].forEach((d, i) =>
+    s('path', { cls: `steam ${['', 'b', 'c'][i]}`, d, fill: 'none', stroke: INK, 'stroke-opacity': '.3', 'stroke-width': 3, 'stroke-linecap': 'round' }, mugG));
+  const handle = inkLine('M266 298 a8 8 0 0 1 0 16', 'var(--cc)', 4.5, mugG);
+  const mug = s('path', { cls: 'ccf', d: 'M230 292 h36 v22 a8 8 0 0 1 -8 8 h-20 a8 8 0 0 1 -8 -8z', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, mugG);
+  s('path', { d: 'M236 298 v14', stroke: '#fff', 'stroke-width': 3.5, 'stroke-linecap': 'round', opacity: 0.45 }, mugG);
+
+  // cat (an orange tabby, from behind, watching the rain)
+  const cat = s('g', { cls: 'cat', transform: 'translate(300 320) scale(1.16) translate(-300 -320)' }, root);
+  const tail = s('g', { cls: 'tail' }, cat);
+  inkLine('M318 316 q32 2 30 -24 q-1 -12 -10 -16', '#ffa95e', 8, tail);
+  s('path', { d: 'M332 314 l4 -6 M343 300 l6 -3 M345 286 l6 1', stroke: '#e57f2c', 'stroke-width': 3.5, 'stroke-linecap': 'round' }, tail);
+  s('ellipse', { cx: 300, cy: 316, rx: 32, ry: 7, fill: '#ffa95e', stroke: INK, 'stroke-width': 3.2 }, cat);
+  s('path', { d: 'M274 316 C 268 290, 276 266, 300 264 C 324 266, 332 290, 326 316 Z', fill: '#ffa95e', stroke: INK, 'stroke-width': 3.4, 'stroke-linejoin': 'round' }, cat);
+  const ear = s('g', { cls: 'ear' }, cat);
+  s('path', { d: 'M310 242 l4 -22 l-17 12z', fill: '#ffa95e', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, ear);
+  s('path', { d: 'M310 238 l2 -11 l-8 6z', fill: '#ff9fb0' }, ear);
+  s('path', { d: 'M290 242 l-4 -22 l17 12z', fill: '#ffa95e', stroke: INK, 'stroke-width': 3, 'stroke-linejoin': 'round' }, cat);
+  s('path', { d: 'M290 238 l-2 -11 l8 6z', fill: '#ff9fb0' }, cat);
+  s('circle', { cx: 300, cy: 251, r: 20, fill: '#ffa95e', stroke: INK, 'stroke-width': 3.2 }, cat);
+  // tabby stripes, brushed
+  s('path', { d: 'M292 235 q8 -3 16 0 M290 242 q10 -3 20 0 M284 282 q8 3 10 10 M316 282 q-8 3 -10 10 M282 298 q8 2 11 9 M318 298 q-8 2 -11 9 M300 274 v10', fill: 'none', stroke: '#e57f2c', 'stroke-width': 3.6, 'stroke-linecap': 'round' }, cat);
+
+  // night: the room dims (not the window); the lamp's light stays on top
+  s('path', { cls: 'room-dim', d: `M0 0 H361 V420 H0z M${G.x + G.r} ${G.y} H${G.x + G.w - G.r} a${G.r} ${G.r} 0 0 1 ${G.r} ${G.r} V${G.y + G.h - G.r} a${G.r} ${G.r} 0 0 1 -${G.r} ${G.r} H${G.x + G.r} a${G.r} ${G.r} 0 0 1 -${G.r} -${G.r} V${G.y + G.r} a${G.r} ${G.r} 0 0 1 ${G.r} -${G.r}z`, 'fill-rule': 'evenodd', fill: '#2b1f55' }, root);
+  root.append(lampOn[0], lampHalo, shade);
 
   let lastLit = -1, lastSky = '';
   const paintSky = (now) => {
@@ -182,21 +266,22 @@ function rain() {
     const f = (v) => v.toFixed(3);
     root.style.setProperty('--night', f(k.night));
     nightSky.setAttribute('opacity', f(k.night));
-    duskSky.setAttribute('opacity', f(k.dusk * (0.42 - k.night * 0.22)));
+    duskSky.setAttribute('opacity', f(Math.min(1, k.dusk * 1.25)));
     stars.setAttribute('opacity', f(smooth(0.35, 1, k.night)));
-    const shade = `brightness(${f(1 - k.night * 0.42)})`;
+    const shade = `brightness(${f(1 - k.night * 0.38)})`;
     far.style.filter = shade; near.style.filter = shade;
-    if (k.sun) sunG.setAttribute('transform', `translate(${k.sun.x.toFixed(1)} ${k.sun.y.toFixed(1)})`);
-    if (k.moon) moonEl.setAttribute('transform', `translate(${k.moon.x.toFixed(1)} ${k.moon.y.toFixed(1)})`);
+    if (k.sun) sunG.setAttribute('transform', `translate(${f1(k.sun.x)} ${f1(k.sun.y)})`);
+    if (k.moon) moonG.setAttribute('transform', `translate(${f1(k.moon.x)} ${f1(k.moon.y)})`);
     sunG.setAttribute('opacity', k.sun ? 1 : 0);
-    moonEl.setAttribute('opacity', k.moon ? 1 : 0);
+    moonG.setAttribute('opacity', k.moon ? 1 : 0);
     root.classList.toggle('night', !k.day);
+    root.classList.toggle('dusk', k.dusk > 0.3);
     lampOn.forEach((n) => n.classList.toggle('on', !k.day));
+    bulb.classList.toggle('on', !k.day);
     return k;
   };
   return {
     root,
-    tie: 'Yanan pencere',
     sky: paintSky,
     update(d) {
       const k = paintSky(new Date(d.now ?? Date.now()));
@@ -208,7 +293,7 @@ function rain() {
         lastLit = lit;
         winEls.forEach((w, i) => w.setAttribute('class', i < lit ? (i % 5 === 0 ? 'win on twinkle' : 'win on') : 'win'));
       }
-      root.setAttribute('aria-label', `A desk by a rainy window (${k.day ? 'daytime, the sun is out' : 'night, moon and stars out, desk lamp on'}); ${lit} of ${winEls.length} city windows lit by today's study time`);
+      root.setAttribute('aria-label', `A desk by a rainy window with an orange cat watching the rain (${k.day ? 'daytime, the sun is out' : 'night, moon and stars out, desk lamp on'}); ${lit} of ${winEls.length} city windows lit by today's study time`);
     },
   };
 }
