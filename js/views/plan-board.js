@@ -75,7 +75,8 @@ function termRow(ctx, t, an, anP, cs, cumCr) {
   const list = termList(st.courses, t);
   const per = an.per[t];
   const perP = anP.per[t];
-  const proj = isCur && perP.gpa != null && perP.gpa !== per.gpa;
+  const future = P.visibleTerms(st.settings).indexOf(t) >= P.visibleTerms(st.settings).indexOf(st.settings.currentTerm);
+  const proj = future && perP.gpa != null && perP.gpa !== per.gpa;
   const g = proj ? perP.gpa : per.gpa;
   const honor = P.honorOf(g);
   const summer = /^SUM|PREP/.test(t);

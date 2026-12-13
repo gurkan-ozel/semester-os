@@ -83,7 +83,7 @@ function kpis(ctx) {
       h('div', { class: 'sub' }, an.cc ? `${an.cc} GPA credits${honor ? ` · ${honor}` : ''}` : 'No grades yet')),
     h('div', { class: 'kpi k2' }, h('div', { class: 'lbl' }, 'Projected'),
       h('div', { class: 'val' }, popNum('proj', P.fmtGpa(anP.cum)), delta != null && Math.abs(delta) >= 0.005 ? h('small', { class: delta > 0 ? 'up' : 'down' }, ` ${delta > 0 ? '+' : ''}${delta.toFixed(2)}`) : null),
-      h('div', { class: 'sub' }, anP.cum !== an.cum ? `with ${termName(s.currentTerm).toLowerCase()} expected grades` : 'Set expected grades to see a projection')),
+      h('div', { class: 'sub' }, anP.cum !== an.cum ? 'with your expected grades from this term on' : 'Set expected grades to see a projection')),
     h('div', { class: 'kpi k3' }, h('div', { class: 'lbl' }, 'Target ', target),
       T > 0 ? lineEl('This term', P.targetLine(T, an, rCur)) : null,
       T > 0 ? lineEl('Rest of plan', P.targetLine(T, an, rAll)) : null),
@@ -220,13 +220,17 @@ function addBtn(ctx, term) {
 export function trendChart(an, anP, s) {
   // Cumulative GPA line (actual, filled), term GPA bars behind it, the projection dashed, and
   // the honour bands. Drawn at the card's real width so text stays a normal size everywhere.
+  // the projection runs from the current term through every later term with expected grades
   const cur = an.terms.indexOf(s.currentTerm);
   const lastGraded = an.terms.reduce((m, t, i) => (an.per[t].cr > 0 ? i : m), -1);
-  const end = Math.max(cur, lastGraded);
-  const pts = an.terms.map((t, i) => ({ t, i, cum: an.per[t].cr > 0 ? an.per[t].cum : null,
-    cp: i <= cur && anP.per[t].cr > 0 && (i === cur || an.per[t].cr > 0) ? anP.per[t].cum : null,
-    tg: i === cur && anP.per[t].gpa != null ? anP.per[t].gpa : an.per[t].gpa, proj: i === cur && an.per[t].cr === 0, has: an.per[t].count > 0 }))
-    .filter((p) => p.i <= end && (p.has || p.i === cur));
+  const lastProj = an.terms.reduce((m, t, i) => (i >= cur && anP.per[t].cr > 0 ? i : m), -1);
+  const end = Math.max(cur, lastGraded, lastProj);
+  const pts = an.terms.map((t, i) => {
+    const future = i >= cur;
+    return { t, i, cum: an.per[t].cr > 0 ? an.per[t].cum : null,
+      cp: future && anP.per[t].cr > 0 && anP.per[t].cr !== an.per[t].cr ? anP.per[t].cum : null,
+      tg: future && anP.per[t].gpa != null ? anP.per[t].gpa : an.per[t].gpa, proj: future && an.per[t].cr === 0, has: an.per[t].count > 0 };
+  }).filter((p) => p.i <= end && (p.has || p.i === cur));
   const card = (body) => h('div', { class: 'card chart-card' },
     h('div', { class: 'row-between' }, h('b', {}, 'Cumulative GPA'),
       h('span', { class: 'legend' }, h('i', { class: 'lg act' }), 'cumulative', h('i', { class: 'lg bar' }), 'term', h('i', { class: 'lg proj' }), 'projected')),
@@ -261,7 +265,7 @@ export function trendChart(an, anP, s) {
   // grid + y labels
   for (let v = Math.ceil(yMin / step - 1e-9) * step; v <= 4 + 1e-9; v += step) {
     root.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }));
-    const tx = svg('text', { x: L - 7, y: y(v) + 4, class: 'axis-txt', 'text-anchor': 'end' }); tx.textContent = v.toFixed(step < 0.25 ? 1 : 2).replace(/0$/, ''); root.append(tx);
+    const tx = svg('text', { x: L - 7, y: y(v) + 4, class: 'axis-txt', 'text-anchor': 'end' }); const lbl = String(+v.toFixed(2)); tx.textContent = lbl.includes('.') ? lbl : `${lbl}.0`; root.append(tx);
   }
   // term GPA bars
   const bw = Math.min(46, slot * 0.42);

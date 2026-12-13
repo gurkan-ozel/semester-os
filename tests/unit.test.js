@@ -280,10 +280,12 @@ test('plan: transfer earns credit, not GPA; P passes; excluded course', () => {
   const an = P.analyze([pc('T', 'FR1', '', { transfer: true }), pc('P', 'FR1', 'P'), pc('X', 'FR1', 'A', { includeInGpa: false }), pc('G', 'FR1', 'B')], PS);
   eq([an.cum, an.cc, an.earned, an.transferCr], [3, 3, 12, 3]);
 });
-test('plan: projection uses expected grades of the current term only', () => {
-  const cs = [pc('A', 'FR1', 'B'), pc('N', 'SO1', '', { expected: 'A' }), pc('L', 'SO2', '', { expected: 'F' })];
+test('plan: projection uses expected grades of the current and later terms, not past ones', () => {
+  const cs = [pc('A', 'FR1', 'B'), pc('P', 'FR2', '', { expected: 'A' }), pc('N', 'SO1', '', { expected: 'A' }), pc('L', 'SO2', '', { expected: 'F' })];
   eq(P.analyze(cs, PS).cum, 3);
-  eq(P.analyze(cs, PS, 'projected').cum, 3.5);
+  eq(+P.analyze(cs, PS, 'projected').cum.toFixed(4), +(7 / 3).toFixed(4));
+  eq(P.analyze(cs, PS, 'projected').per.SO2.gpa, 0, 'a later term gets its own projected GPA');
+  eq(P.whatIf(cs, PS, 'L@SO2', 'expected', 'A'), 11 / 3, 'what-if works for a later term');
 });
 test('plan: target need, secured and unreachable', () => {
   const cs = [pc('A', 'FR1', 'B'), pc('N', 'SO1'), pc('L', 'SO2')];

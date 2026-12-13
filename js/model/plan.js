@@ -47,7 +47,9 @@ export function analyze(courses, settings, mode = 'actual', override = null) {
     const si = terms.indexOf(c.term);
     if (si < 0) continue;
     let g = c.grade || '';
-    if (!g && mode === 'projected' && si === curIdx && c.expected) g = c.expected;
+    // projection: expected grades count for the current term and every later one (1.4.3);
+    // an ungraded course in a past term stays out (its expected grade is history, not a plan)
+    if (!g && mode === 'projected' && si >= curIdx && c.expected) g = c.expected;
     items.push({ c, si, g });
   }
   const replaced = new Map(); // old key → term of the retake
