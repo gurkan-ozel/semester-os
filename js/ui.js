@@ -85,12 +85,16 @@ export function select(options, value, attrs = {}) {
 // ---------- toast ----------
 
 let toastTimer = null;
-export function toast(text) {
+/** A short message; with `action: {label, run}` it shows a button (e.g. Undo) and stays longer. */
+export function toast(text, { action = null, ms } = {}) {
   document.querySelectorAll('.toast').forEach((t) => t.remove());
-  const t = h('div', { class: 'toast', role: 'status' }, text);
+  const t = h('div', { class: `toast${action ? ' has-action' : ''}`, role: 'status' }, h('span', {}, text));
+  if (action) {
+    t.append(h('button', { type: 'button', class: 'toast-btn', onclick: () => { t.remove(); action.run(); } }, action.label));
+  }
   document.body.append(t);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), 2600);
+  toastTimer = setTimeout(() => t.remove(), ms || (action ? 6000 : 2600));
 }
 
 export function confirmSheet(title, message, okLabel, onOk, { danger = false } = {}) {

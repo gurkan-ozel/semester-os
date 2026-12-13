@@ -11,7 +11,7 @@ import { compute } from '../js/streak.js';
 import * as I from '../js/insights.js';
 import { dayKey } from '../js/date.js';
 import * as P from '../js/model/plan.js';
-import { newCourse, planMove, PlanError } from '../js/model/plan-actions.js';
+import { newCourse, planMove, PlanError, termList, placeAt, undoPlan, moveIds } from '../js/model/plan-actions.js';
 import { dayStatus, shouldCelebrate, habitSettled } from '../js/model/day.js';
 import { skyAt, SKY, createRainScene } from '../js/scene-rain.js';
 
@@ -401,6 +401,35 @@ test('rain loops seamlessly: the upper copy is the same drops one tile up', () =
       ok(Math.abs(b[0] - a[0] - 73) < 0.11 && Math.abs(a[1] - b[1] - 200) < 0.11, `${cls} drop ${i} matches its copy`);
     }
   }
+});
+
+// ---------- plan board (1.4) ----------
+test('termList: explicit order first, then code', () => {
+  const m = new Map([['B@SO1', { key: 'B@SO1', code: 'B', term: 'SO1' }], ['A@SO1', { key: 'A@SO1', code: 'A', term: 'SO1' }],
+    ['C@SO1', { key: 'C@SO1', code: 'C', term: 'SO1', order: 0 }], ['X@FR1', { key: 'X@FR1', code: 'X', term: 'FR1' }]]);
+  eq(termList(m, 'SO1').map((c) => c.key), ['C@SO1', 'A@SO1', 'B@SO1']);
+});
+test('placeAt: insert, reorder, renumber only what changed', () => {
+  const list = [{ key: 'a', order: 0 }, { key: 'b', order: 1 }, { key: 'c', order: 2 }];
+  const r = placeAt(list, list[2], 0, 5);
+  eq(r.list.map((c) => [c.key, c.order]), [['c', 0], ['a', 1], ['b', 2]]);
+  eq(r.changed.map((c) => c.key).sort(), ['a', 'b', 'c']);
+  const n = placeAt(list, { key: 'n' }, 99, 5);
+  eq(n.list.map((c) => c.key), ['a', 'b', 'c', 'n']);
+  eq(n.changed.map((c) => c.key), ['n'], 'only the new one changes');
+});
+test('undo of a move restores the old course, removes the new key, restores links', () => {
+  const st = {
+    courses: new Map([['M@SO1', { key: 'M@SO1', code: 'M', term: 'SO1', credits: 3 }]]),
+    ownSessions: new Map([['s', { id: 's', courseKey: 'M@SO1' }]]), deadlines: new Map(), habits: new Map(),
+    settings: { dzLinks: { x: 'M@SO1' } },
+  };
+  const m = planMove(st, 'M@SO1', 'SO2');
+  const u = undoPlan(st, moveIds(m));
+  eq(u.put.courses.map((c) => c.key), ['M@SO1']);
+  eq(u.remove.courses, ['M@SO2']);
+  eq(u.put.sessions[0].courseKey, 'M@SO1');
+  eq(u.settings.dzLinks, { x: 'M@SO1' });
 });
 
 export { results };

@@ -69,3 +69,60 @@ export function deleteImpact(state, key) {
   const sessions = [...own.values()].filter((s) => s.courseKey === key);
   return { deadlines, sessions };
 }
+
+// ---------- order inside a term, and undo (1.4: drag and drop on the Plan board) ----------
+
+/** A term's courses in display order: their `order` first, then code for ones without one. */
+export function termList(courses, term) {
+  const list = [...courses.values()].filter((c) => c.term === term);
+  const o = (c) => (Number.isFinite(c.order) ? c.order : 1e6);
+  return list.sort((a, b) => o(a) - o(b) || a.code.localeCompare(b.code));
+}
+
+/**
+ * Puts `doc` at `index` in `list` (dropping any copy of it already there) and numbers the
+ * result 0…n-1. Returns { list: the ordered docs, changed: the docs whose order changed }.
+ */
+export function placeAt(list, doc, index, now = Date.now()) {
+  const rest = list.filter((c) => c.key !== doc.key);
+  const i = Math.max(0, Math.min(rest.length, index));
+  rest.splice(i, 0, doc);
+  const out = rest.map((c, k) => (c.order === k ? c : { ...c, order: k, updatedAt: now }));
+  return { list: out, changed: out.filter((c, k) => c !== rest[k] || c === doc) };
+}
+
+const COLS = ['courses', 'sessions', 'deadlines', 'habits'];
+
+/**
+ * Remembers how the docs named in `ids` ({courses: [...], deadlines: [...], …, settings: [field]})
+ * look right now, so a change to them can be undone: docs that exist are put back, docs that
+ * don't exist yet are removed again, settings fields get their old values.
+ */
+export function undoPlan(state, ids) {
+  const put = {}, remove = {}, settings = {};
+  for (const col of COLS) {
+    const src = col === 'sessions' ? (state.ownSessions || state.sessions) : state[col];
+    for (const id of new Set(ids[col] || [])) {
+      const old = src.get(id);
+      if (old) (put[col] = put[col] || []).push(old);
+      else (remove[col] = remove[col] || []).push(id);
+    }
+  }
+  for (const f of ids.settings || []) settings[f] = state.settings[f] ?? null;
+  return { put, remove, settings };
+}
+
+export async function applyUndo(store, u) {
+  for (const col of COLS) if (u.remove[col]) for (const id of u.remove[col]) await store.remove(col, id);
+  for (const col of COLS) if (u.put[col] && u.put[col].length) await store.putMany(col, u.put[col]);
+  if (Object.keys(u.settings).length) await store.patchSettings(u.settings);
+}
+
+/** The ids a planMove touches (for undoPlan). */
+export function moveIds(m) {
+  return {
+    courses: [m.removeKey, m.course.key, ...m.courses.map((c) => c.key)],
+    sessions: m.sessions.map((s) => s.id), deadlines: m.deadlines.map((d) => d.id), habits: m.habits.map((h) => h.id),
+    settings: Object.keys(m.settings),
+  };
+}

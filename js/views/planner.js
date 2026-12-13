@@ -18,12 +18,13 @@ import { deadlineSheet } from './deadlines.js';
 import * as A from '../anim.js';
 import * as SFX from '../sfx.js';
 import { newId } from '../store.js';
+import { planBoard } from './plan-board.js';
 
 let section = 'term';
 
-const settingsOf = (st) => ({ ...st.settings, target: +st.settings.target || 0, gradCredits: +st.settings.gradCredits || 0 });
+export const settingsOf = (st) => ({ ...st.settings, target: +st.settings.target || 0, gradCredits: +st.settings.gradCredits || 0 });
 const courseList = (st) => [...st.courses.values()];
-const gradeCls = (g) => (!g ? '' : g[0] === 'A' ? 'g-a' : g[0] === 'B' ? 'g-b' : g[0] === 'C' ? 'g-c' : g[0] === 'D' || g === 'F' ? 'g-d' : 'g-o');
+export const gradeCls = (g) => (!g ? '' : g[0] === 'A' ? 'g-a' : g[0] === 'B' ? 'g-b' : g[0] === 'C' ? 'g-c' : g[0] === 'D' || g === 'F' ? 'g-d' : 'g-o');
 
 export function renderPlanner(ctx) {
   const st = ctx.store.state;
@@ -44,7 +45,7 @@ export function renderPlanner(ctx) {
       type: 'button', role: 'tab', 'aria-pressed': String(section === id), onclick: () => { section = id; ctx.render(); },
     }, label))));
   if (section === 'term') out.push(...thisTerm(ctx));
-  else if (section === 'plan') out.push(...planView(ctx));
+  else if (section === 'plan') out.push(...planBoard(ctx));
   else out.push(...poolsView(ctx));
   return out;
 }
@@ -176,7 +177,7 @@ const HONOR_RANK = { 'High honor': 2, Honor: 1 };
  * Grade reactions: the CGPA numbers flip and flash green/red, an A gets stars, and crossing the
  * target or an honour line gets a little party on the KPI. Returns the sound to play.
  */
-function gradeReaction(ctx, before, after, { field: f, grade, target }) {
+export function gradeReaction(ctx, before, after, { field: f, grade, target }) {
   const crossedTarget = target > 0 && after.proj != null && (before.proj == null || before.proj < target) && after.proj >= target;
   const honor = P.honorOf(after.proj);
   const crossedHonor = honor && (HONOR_RANK[honor] || 0) > (HONOR_RANK[P.honorOf(before.proj)] || 0);
@@ -216,64 +217,7 @@ function addBtn(ctx, term) {
 
 // ---------- Plan: chart + years → terms ----------
 
-function planView(ctx) {
-  const st = ctx.store.state;
-  const s = settingsOf(st);
-  const cs = courseList(st);
-  const an = P.analyze(cs, s);
-  const anP = P.analyze(cs, s, 'projected');
-  const out = [trendChart(an, anP, s)];
-  for (const y of P.YEARS) {
-    if (y.key === 'FY' && !s.fifthYear) continue;
-    const terms = an.terms.filter((t) => P.yearOf(t) === y.key);
-    const yp = terms.reduce((a, t) => a + an.per[t].p, 0);
-    const yc = terms.reduce((a, t) => a + an.per[t].cr, 0);
-    const ycr = terms.reduce((a, t) => a + an.per[t].planned, 0);
-    out.push(h('div', { class: 'year-head' }, h('span', { class: 'yr-name' }, y.name),
-      h('span', { class: 'rule' }), yc ? h('span', { class: 'meta' }, `yr ${(yp / yc).toFixed(2)}`) : null, h('span', { class: 'meta' }, `${ycr} cr`)));
-    for (const t of terms) out.push(termCard(ctx, t, an, anP, cs));
-  }
-  out.push(s.fifthYear
-    ? h('button', { class: 'link-btn', type: 'button', onclick: () => {
-      if (cs.some((c) => /^(FY|SUM-5)/.test(c.term))) { toast('Move or delete the fifth-year courses first.'); return; }
-      ctx.store.patchSettings({ fifthYear: false });
-    } }, 'Hide the fifth year')
-    : h('button', { class: 'ghost-btn', type: 'button', onclick: () => ctx.store.patchSettings({ fifthYear: true }) }, '+ Add a fifth year'));
-  return out;
-}
-
-function termCard(ctx, t, an, anP, cs) {
-  const st = ctx.store.state;
-  const isCur = t === st.settings.currentTerm;
-  const list = cs.filter((c) => c.term === t).sort((a, b) => a.code.localeCompare(b.code));
-  const per = an.per[t];
-  const perP = anP.per[t];
-  const proj = isCur && perP.gpa != null && perP.gpa !== per.gpa;
-  const g = proj ? perP.gpa : per.gpa;
-  const summer = /^SUM|PREP/.test(t);
-  if (summer && !list.length && !isCur) {
-    return h('button', { class: 'term-mini', type: 'button', onclick: () => addCourseSheet(ctx, t) }, `+ ${termName(t)}`);
-  }
-  return h('div', { class: `term-card${isCur ? ' current' : ''}`, 'data-term': t },
-    h('button', { class: 'term-head', type: 'button', onclick: () => termSheet(ctx, t) },
-      h('span', { class: 'term-label' }, termName(t), isCur ? h('span', { class: 'now-tag' }, 'Now') : null),
-      h('span', { class: 'term-gpa' }, g != null ? `${proj ? '≈ ' : ''}${g.toFixed(2)}` : '', P.honorOf(g) ? ico('star', { size: 14, width: 4, cls: 'honor-star' }) : ''),
-      h('span', { class: 'term-cr' }, `${per.planned} cr${per.cum != null ? ` · cum ${per.cum.toFixed(2)}` : ''}`)),
-    h('div', { class: 'term-courses' },
-      list.map((c) => {
-        const rep = an.replaced.has(c.key);
-        const off = rep || c.includeInGpa === false;
-        const gr = c.grade || (c.transfer ? 'TR' : '') || c.expected;
-        return h('button', { class: `course-row${off ? ' off' : ''}`, type: 'button', 'data-key': c.key, style: { '--c': c.color }, onclick: () => courseSheet(ctx, c.key) },
-          h('span', { class: 'dot' }),
-          h('span', { class: 'cr-code' }, displayCode(c.code), c.retakeOf ? h('span', { class: 'mini-tag' }, 'retake') : null, c.transfer ? h('span', { class: 'mini-tag' }, 'transfer') : null),
-          h('span', { class: 'cr-cr' }, `${c.credits}`),
-          h('span', { class: `grade-chip sm ${gradeCls(gr)}${!c.grade && c.expected && !c.transfer ? ' pencil' : ''}` }, gr || '·'));
-      }),
-      list.length < P.MAX_PER_TERM ? h('button', { class: 'course-row add', type: 'button', onclick: () => addCourseSheet(ctx, t) }, '+ Add course') : null));
-}
-
-function trendChart(an, anP, s) {
+export function trendChart(an, anP, s) {
   // Actual line: terms that have GPA grades. Projected: up to the current term with expected grades.
   // The axis runs from the first planned term to the later of the current term and the last graded one.
   const cur = an.terms.indexOf(s.currentTerm);
@@ -396,7 +340,7 @@ export function addCourseSheet(ctx, term) {
   });
 }
 
-function termSheet(ctx, t) {
+export function termSheet(ctx, t) {
   const st = ctx.store.state;
   const s = settingsOf(st);
   const an = P.analyze(courseList(st), s);
