@@ -114,6 +114,7 @@ export function parseCoursesCsv(text) {
       transfer: get(r, 'transfer').toLowerCase() === 'yes',
       transferFor: get(r, 'transfer_for').slice(0, 40),
       transferFrom: get(r, 'transfer_from').slice(0, 60),
+      equivalents: get(r, 'equivalents').slice(0, 80),
       retakeOf: at > 0 && isTerm(retake.slice(at + 1)) ? `${normCode(retake.slice(0, at))}@${retake.slice(at + 1)}` : '',
       includeInGpa: get(r, 'include_in_gpa').toLowerCase() !== 'no',
       notes: get(r, 'comments').split(' || ').map((x) => x.replace(/^\[[^\]]*\]\s*/, '').trim()).filter(Boolean).join('\n').slice(0, 1000),

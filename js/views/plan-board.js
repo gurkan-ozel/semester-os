@@ -9,6 +9,7 @@ import { h, ico, toast } from '../ui.js';
 import * as P from '../model/plan.js';
 import { newCourse, planMove, applyMove, PlanError, termList, placeAt, undoPlan, applyUndo, moveIds } from '../model/plan-actions.js';
 import { termName, displayCode, normCode } from '../terms.js';
+import { equivCodes } from '../model/courses.js';
 import * as A from '../anim.js';
 import * as SFX from '../sfx.js';
 import { settingsOf, gradeCls, gradeReaction, courseSheet, termSheet, trendChart } from './planner.js';
@@ -96,7 +97,7 @@ function chip(ctx, c, an) {
   const pencil = !c.grade && c.expected && !c.transfer;
   return h('div', { class: `pchip${off ? ' off' : ''}`, 'data-key': c.key, style: { '--c': c.color } },
     h('button', { type: 'button', class: 'pc-main', onclick: () => courseSheet(ctx, c.key), 'aria-label': `${displayCode(c.code)}, ${c.credits} credits: open` },
-      h('span', { class: 'pc-code' }, displayCode(c.code)),
+      h('span', { class: 'pc-code' }, displayCode(c.code), c.equivalents && c.equivalents.trim() ? h('span', { class: 'pc-eq' }, `≡ ${c.equivalents.trim()}`) : null),
       h('span', { class: 'pc-cr' }, String(c.credits)),
       c.retakeOf ? h('span', { class: 'pc-tag' }, 'R') : null),
     h('button', { type: 'button', class: `pc-grade ${gradeCls(gr)}${pencil ? ' pencil' : ''}${gr ? '' : ' empty'}`,
@@ -132,7 +133,7 @@ function poolsTray(ctx, cs) {
   const st = ctx.store.state;
   const pools = [...st.pools.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.title.localeCompare(b.title));
   if (!pools.length) return null;
-  const taken = new Set(cs.map((c) => normCode(c.code)));
+  const taken = new Set(cs.flatMap((c) => [normCode(c.code), ...equivCodes(c)]));
   return h('section', { class: 'year-card pools-tray' },
     h('div', { class: 'yc-head' }, h('span', { class: 'yc-tag pool' }, 'Pools'), h('h3', {}, 'Drag into a term')),
     pools.map((p) => h('div', { class: 'pt-pool' },

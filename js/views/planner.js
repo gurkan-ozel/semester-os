@@ -7,7 +7,7 @@ import { h, ico, sheet, field, errorBox, toast, select, parts, confirmSheet } fr
 import { svg } from '../icons.js';
 import * as P from '../model/plan.js';
 import { newCourse, planMove, applyMove, deleteImpact, PlanError } from '../model/plan-actions.js';
-import { courseLabel, PALETTE } from '../model/courses.js';
+import { courseLabel, PALETTE, equivCodes } from '../model/courses.js';
 import { fairShare, calibration, correctedExpected } from '../insights.js';
 import * as SE from '../model/sessions.js';
 import { termRange, termName, displayCode, normCode } from '../terms.js';
@@ -303,7 +303,7 @@ export function trendChart(an, anP, s) {
 function poolsView(ctx) {
   const st = ctx.store.state;
   const pools = [...st.pools.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.title.localeCompare(b.title));
-  const taken = new Set(courseList(st).map((c) => normCode(c.code)));
+  const taken = new Set(courseList(st).flatMap((c) => [normCode(c.code), ...equivCodes(c)]));
   const out = [h('p', { class: 'small muted' }, 'Requirement lists (major, minor, electives). Tap a course to place it in a term; a tick means it is already in your plan.')];
   for (const p of pools) {
     out.push(h('div', { class: 'card pool-card' },
@@ -448,7 +448,7 @@ export function courseSheet(ctx, key, opts = {}) {
       }),
       field_ === 'grade' ? P.OTHER_GRADES.map((g) => h('button', { type: 'button', class: 'gbtn g-o', 'data-g': g, 'aria-pressed': String(val === g), title: P.OTHER_LABEL[g], onclick: () => pick(g) }, h('b', {}, g), h('small', {}, P.OTHER_LABEL[g].slice(0, 5)))) : null);
       wrap.replaceChildren(
-        h('p', { class: 'muted' }, `${termName(cur.term)} · ${cur.credits} credits${cur.instructor ? ` · ${cur.instructor}` : ''}`),
+        h('p', { class: 'muted' }, `${termName(cur.term)} · ${cur.credits} credits${cur.equivalents ? ` · ≡ ${cur.equivalents}` : ''}${cur.instructor ? ` · ${cur.instructor}` : ''}`),
         h('div', { class: 'segmented two' },
           h('button', { type: 'button', 'aria-pressed': String(field_ === 'grade'), onclick: () => { field_ = 'grade'; draw(); } }, 'Final grade'),
           h('button', { type: 'button', 'aria-pressed': String(field_ === 'expected'), onclick: () => { field_ = 'expected'; draw(); } }, ico('pencil', { size: 15, width: 4 }), 'Expected')),
@@ -470,6 +470,7 @@ function detailsForm(ctx, getCur, close) {
   const err = errorBox();
   const credits = h('input', { class: 'input', type: 'number', min: '0', max: '20', step: '0.5', value: String(c.credits) });
   const instructor = h('input', { class: 'input', type: 'text', maxlength: '60', value: c.instructor || '', placeholder: 'Surname' });
+  const equiv = h('input', { class: 'input', type: 'text', maxlength: '80', value: c.equivalents || '', placeholder: 'e.g. MFIN 202 (comma between several)', autocapitalize: 'characters' });
   const notes = h('textarea', { class: 'input textarea', rows: '3', maxlength: '1000', placeholder: 'Notes (exam format, advice…)' });
   notes.value = c.notes || '';
   const inGpa = h('input', { type: 'checkbox', checked: c.includeInGpa !== false });
@@ -493,7 +494,7 @@ function detailsForm(ctx, getCur, close) {
     const cur = getCur();
     const next = { ...cur, credits: cr, instructor: instructor.value.trim().slice(0, 60), notes: notes.value.slice(0, 1000),
       includeInGpa: inGpa.checked, transfer: transfer.checked, transferFrom: tFrom.value.trim(), transferFor: tFor.value.trim(),
-      retakeOf: retake.value, color, updatedAt: Date.now() };
+      equivalents: equiv.value.trim().slice(0, 80), retakeOf: retake.value, color, updatedAt: Date.now() };
     if (move.value === cur.term) {
       await ctx.store.put('courses', next);
       toast('Saved.');
@@ -505,8 +506,8 @@ function detailsForm(ctx, getCur, close) {
     // The row flies to its new term card (on the Plan view), then the move is saved.
     close();
     SFX.play('coin');
-    const row = document.querySelector(`.course-row[data-key="${CSS.escape(cur.key)}"]`);
-    const target = document.querySelector(`.term-card[data-term="${CSS.escape(move.value)}"] .term-head`);
+    const row = document.querySelector(`.pchip[data-key="${CSS.escape(cur.key)}"]`);
+    const target = document.querySelector(`.term-row[data-term="${CSS.escape(move.value)}"] .tr-head`);
     if (row && target) await A.flyTo(row, target);
     await ctx.store.put('courses', next);
     if (m) {
@@ -530,6 +531,7 @@ function detailsForm(ctx, getCur, close) {
     h('div', { class: 'section-title' }, 'Details'),
     h('div', { class: 'grid2' }, field('Credits', credits), field('Move to', move)),
     field('Instructor', instructor),
+    field('Equivalent class(es)', equiv, h('span', { class: 'hint' }, 'Other codes this course counts as. Pools tick them off too.')),
     field('Retake of', retake),
     h('label', { class: 'form-field inline' }, inGpa, 'Counts in GPA'),
     h('label', { class: 'form-field inline' }, transfer, 'Transfer credit'),

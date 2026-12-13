@@ -3,7 +3,7 @@
 import * as T from '../js/terms.js';
 import { parseCSV, parseCoursesCsv } from '../js/import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain, matchCourse } from '../js/import/backups.js';
-import { mergeCourses, termCourses, courseLabel, shiftGrade } from '../js/model/courses.js';
+import { mergeCourses, termCourses, courseLabel, shiftGrade, equivCodes } from '../js/model/courses.js';
 import * as SE from '../js/model/sessions.js';
 import { cleanDeadline, dueTs, loggedMs } from '../js/model/deadlines.js';
 import { cleanHabit, effectiveMarks, autoDays } from '../js/model/habits.js';
@@ -430,6 +430,17 @@ test('undo of a move restores the old course, removes the new key, restores link
   eq(u.remove.courses, ['M@SO2']);
   eq(u.put.sessions[0].courseKey, 'M@SO1');
   eq(u.settings.dzLinks, { x: 'M@SO1' });
+});
+
+test('equivalent classes: parsed codes, CSV import, and re-import fills them', () => {
+  eq(equivCodes({ equivalents: 'MFIN 202, fin-301 / ECON 2xx' }), ['MFIN202', 'FIN301', 'ECON2XX']);
+  eq(equivCodes({}), []);
+  const csv = 'type,where,code,credits,grade,expected,instructor,transfer,transfer_for,transfer_from,retake_of,include_in_gpa,comments,id,equivalents\ncourse,SO2,BUMA1,3,,A,,no,,,,yes,,x1,MFIN 202\n';
+  const parsed = parseCoursesCsv(csv);
+  eq(parsed.courses[0].equivalents, 'MFIN 202');
+  const old = new Map([['BUMA1@SO2', { key: 'BUMA1@SO2', code: 'BUMA1', term: 'SO2', credits: 3, equivalents: '', color: '#fff' }]]);
+  const r = mergeCourses(old, parsed.courses, 1, { mode: 'fill' });
+  eq(r.writes[0].equivalents, 'MFIN 202');
 });
 
 export { results };

@@ -14,7 +14,7 @@ import { renderPlanner } from './views/planner.js';
 import { renderChains } from './views/habits.js';
 import { openSettings } from './views/settings.js';
 import { tickScene, renderOverlay, isFocusOpen } from './views/focus.js';
-import { pauseStudy, resumeStudy, stopStudy } from './views/study.js';
+import { startStudy, pauseStudy, resumeStudy, stopStudy } from './views/study.js';
 import * as Rain from './rain-sound.js';
 import * as SFX from './sfx.js';
 import * as A from './anim.js';
@@ -22,7 +22,7 @@ import { dayStatus, shouldCelebrate, studiedTodayMs, goalMinutes } from './model
 import { sessionsOf, deadlinesOf, habitsOf } from './views/common.js';
 import { flickerScene } from './views/focus.js';
 
-export const APP_VERSION = '1.4.1';
+export const APP_VERSION = '1.4.2';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'sparkle', render: renderToday },
@@ -47,7 +47,7 @@ const ctx = {
   /** Runs fn once, right after the next render (for animations on freshly built elements). */
   afterRender(fn) { pendingAfter.push(fn); },
   openSettings: () => openSettings(ctx),
-  study: { pause: () => pauseStudy(ctx), resume: () => resumeStudy(ctx), stop: (btn) => stopStudy(ctx, btn) },
+  study: { start: (key) => startStudy(ctx, key), pause: () => pauseStudy(ctx), resume: () => resumeStudy(ctx), stop: (btn) => stopStudy(ctx, btn) },
   day: null, // today's "all done" status, worked out on every render
   partyDay: null, // the day this device already threw the party (in memory, so a slow echo can't repeat it)
   sfx: SFX,

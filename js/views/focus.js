@@ -9,7 +9,7 @@ import { createRainScene } from '../scene-rain.js';
 import * as Rain from '../rain-sound.js';
 import * as SFX from '../sfx.js';
 import * as SE from '../model/sessions.js';
-import { courseLabel } from '../model/courses.js';
+import { courseLabel, courseShort } from '../model/courses.js';
 import { formatClock, formatDuration } from '../time.js';
 import { today, sessionsOf, currentCourses, courseColor } from './common.js';
 
@@ -171,7 +171,12 @@ export function renderOverlay(ctx) {
         ? h('button', { class: 'secondary-btn', type: 'button', onclick: () => actions.pause() }, ico('pause', { size: 20 }), 'Pause')
         : h('button', { class: 'secondary-btn', type: 'button', onclick: () => actions.resume() }, ico('play', { size: 20 }), 'Resume'),
       h('button', { class: 'primary-btn', type: 'button', onclick: async (e) => { const b = e.currentTarget; await actions.stop(b); closeFocus(ctx); } }, ico('stop', { size: 20 }), 'Stop & save'))
-      : h('p', { class: 'f-hint' }, 'Start a course on the Study tab and the rain begins.'),
+      : currentCourses(st).length
+        ? h('div', { class: 'f-start' },
+          h('p', { class: 'f-hint' }, 'Pick a course to start. The rain begins with the timer.'),
+          h('div', { class: 'f-picks' }, currentCourses(st).map((c) => h('button', { class: 'f-pick', type: 'button', style: { '--c': c.color }, onclick: () => actions.start(c.key), 'aria-label': `Start studying ${courseShort(c)}` },
+            h('span', { class: 'dot' }), courseShort(c), ico('play', { size: 16 })))))
+        : h('p', { class: 'f-hint' }, 'Import your courses in Settings, then start one here.'),
   ].filter(Boolean)); // replaceChildren would print a null as the text "null"
 }
 

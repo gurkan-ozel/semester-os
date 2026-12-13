@@ -19,7 +19,7 @@ export function newCourse(state, rawCode, term, extra = {}, now = Date.now()) {
   const inTerm = [...state.courses.values()].filter((c) => c.term === term).length;
   if (inTerm >= MAX_PER_TERM) throw new PlanError(`A term holds at most ${MAX_PER_TERM} courses.`);
   return {
-    key, code, term, credits: 3, grade: '', expected: '', instructor: '', transfer: false, transferFor: '',
+    key, code, term, credits: 3, grade: '', expected: '', instructor: '', transfer: false, transferFor: '', equivalents: '',
     transferFrom: '', retakeOf: '', includeInGpa: true, notes: '',
     color: PALETTE[state.courses.size % PALETTE.length], createdAt: now, updatedAt: now, ...extra,
   };

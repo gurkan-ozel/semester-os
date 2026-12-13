@@ -30,6 +30,7 @@ export function mergeCourses(existing, imported, now = Date.now(), { mode = 'csv
       transfer: !!c.transfer,
       transferFor: c.transferFor || (old && old.transferFor) || '',
       transferFrom: c.transferFrom || (old && old.transferFrom) || '',
+      equivalents: c.equivalents || (old && old.equivalents) || '',
       retakeOf: c.retakeOf || (old && old.retakeOf) || '',
       includeInGpa: c.includeInGpa !== false,
       notes: c.notes || (old && old.notes) || '',
@@ -43,14 +44,14 @@ export function mergeCourses(existing, imported, now = Date.now(), { mode = 'csv
     if (mode === 'fill') {
       // Planner edits win; the CSV only fills fields that are still empty here.
       const filled = { ...old };
-      for (const f of ['grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'retakeOf', 'notes']) if (!old[f] && next[f]) filled[f] = next[f];
-      if (['grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'retakeOf', 'notes'].some((f) => filled[f] !== old[f])) {
+      for (const f of ['grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'notes']) if (!old[f] && next[f]) filled[f] = next[f];
+      if (['grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'notes'].some((f) => filled[f] !== old[f])) {
         writes.push({ ...filled, updatedAt: now });
         updated++;
       }
       continue;
     }
-    const changed = ['credits', 'grade', 'expected', 'instructor', 'transfer', 'transferFor', 'transferFrom', 'retakeOf', 'includeInGpa', 'notes']
+    const changed = ['credits', 'grade', 'expected', 'instructor', 'transfer', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'includeInGpa', 'notes']
       .some((f) => old[f] !== next[f]);
     if (changed) {
       writes.push({ ...old, ...next, updatedAt: now });
@@ -100,4 +101,9 @@ export function poolDocs(pools, existing, now = Date.now(), { mode = 'csv' } = {
 
 function poolId(title) {
   return 'pool-' + title.toLowerCase().replace(/[^a-z0-9ğüşıöç]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+}
+
+/** A course's equivalent classes ("MFIN 202, FIN 301") as normalised codes. */
+export function equivCodes(c) {
+  return String((c && c.equivalents) || '').split(/[,;/]+/).map((x) => x.trim().toUpperCase().replace(/[^A-Z0-9()]/g, '')).filter(Boolean);
 }
