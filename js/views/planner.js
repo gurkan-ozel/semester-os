@@ -218,41 +218,84 @@ function addBtn(ctx, term) {
 // ---------- Plan: chart + years → terms ----------
 
 export function trendChart(an, anP, s) {
-  // Actual line: terms that have GPA grades. Projected: up to the current term with expected grades.
-  // The axis runs from the first planned term to the later of the current term and the last graded one.
+  // Cumulative GPA line (actual, filled), term GPA bars behind it, the projection dashed, and
+  // the honour bands. Drawn at the card's real width so text stays a normal size everywhere.
   const cur = an.terms.indexOf(s.currentTerm);
   const lastGraded = an.terms.reduce((m, t, i) => (an.per[t].cr > 0 ? i : m), -1);
   const end = Math.max(cur, lastGraded);
   const pts = an.terms.map((t, i) => ({ t, i, cum: an.per[t].cr > 0 ? an.per[t].cum : null,
-    cp: i <= cur && anP.per[t].cr > 0 && (i === cur || an.per[t].cr > 0) ? anP.per[t].cum : null, has: an.per[t].count > 0 }))
+    cp: i <= cur && anP.per[t].cr > 0 && (i === cur || an.per[t].cr > 0) ? anP.per[t].cum : null,
+    tg: i === cur && anP.per[t].gpa != null ? anP.per[t].gpa : an.per[t].gpa, proj: i === cur && an.per[t].cr === 0, has: an.per[t].count > 0 }))
     .filter((p) => p.i <= end && (p.has || p.i === cur));
-  const W = 340, H = 170, L = 34, R = 10, T = 12, B = 28;
-  const ys = pts.flatMap((p) => [p.cum, p.cp]).filter((v) => v != null);
-  const yMin = Math.max(0, Math.min(2.5, ...ys) - 0.2);
-  const x = (k) => L + (pts.length > 1 ? (k / (pts.length - 1)) * (W - L - R) : (W - L - R) / 2);
-  const y = (v) => T + (1 - (v - yMin) / (4 - yMin)) * (H - T - B);
-  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'trend', role: 'img', 'aria-label': 'Cumulative GPA by term' });
-  for (const [v, lbl] of [[3.5, 'High honor'], [3, 'Honor']]) {
-    if (v < yMin) continue;
-    root.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'honor-line' }));
-    const tx = svg('text', { x: W - R, y: y(v) - 4, class: 'honor-txt', 'text-anchor': 'end' }); tx.textContent = lbl; root.append(tx);
+  const card = (body) => h('div', { class: 'card chart-card' },
+    h('div', { class: 'row-between' }, h('b', {}, 'Cumulative GPA'),
+      h('span', { class: 'legend' }, h('i', { class: 'lg act' }), 'cumulative', h('i', { class: 'lg bar' }), 'term', h('i', { class: 'lg proj' }), 'projected')),
+    body);
+  if (!pts.length) return card(h('p', { class: 'empty' }, 'Grades will draw your GPA line here.'));
+  const appW = (document.getElementById('app') || {}).clientWidth || 360;
+  const W = Math.round(Math.max(300, Math.min(900, appW - 40)));
+  const H = W < 480 ? 220 : 260;
+  const L = 38, R = 14, T = 26, B = 30;
+  const ys = pts.flatMap((p) => [p.cum, p.cp, p.tg]).filter((v) => v != null);
+  const yMin = Math.max(0, Math.min(3.4, Math.floor((Math.min(...ys) - 0.3) * 10) / 10));
+  const span = 4 - yMin;
+  const step = span <= 0.8 ? 0.1 : span <= 1.6 ? 0.25 : 0.5;
+  const n = pts.length;
+  const slot = (W - L - R) / n;
+  const x = (k) => L + slot * (k + 0.5);
+  const y = (v) => T + (1 - (Math.max(yMin, v) - yMin) / span) * (H - T - B);
+  const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'trend', role: 'img', 'aria-label': 'Cumulative GPA and term GPA by term' });
+  const id = `tg${Math.random().toString(36).slice(2, 7)}`;
+  const defs = svg('defs');
+  const grad = svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+  grad.append(svg('stop', { offset: 0, 'stop-color': '#0d9c8b', 'stop-opacity': 0.32 }), svg('stop', { offset: 1, 'stop-color': '#0d9c8b', 'stop-opacity': 0.02 }));
+  defs.append(grad);
+  root.append(defs);
+  // honour bands
+  for (const [hi, lo, cls, lbl] of [[4, 3.5, 'band-hh', 'High honor'], [3.5, 3, 'band-h', 'Honor']]) {
+    if (lo >= 4 || hi <= yMin) continue;
+    const y1 = y(hi), y2 = y(Math.max(lo, yMin));
+    root.append(svg('rect', { x: L, y: y1, width: W - L - R, height: y2 - y1, class: cls }));
+    const tx = svg('text', { x: W - R - 6, y: y2 - 6, class: `band-txt ${cls}-t`, 'text-anchor': 'end' }); tx.textContent = lbl; root.append(tx);
   }
-  for (const v of [yMin, 4]) { const tx = svg('text', { x: L - 6, y: y(v) + 4, class: 'axis-txt', 'text-anchor': 'end' }); tx.textContent = v.toFixed(1); root.append(tx); }
-  const path = (key, cls) => {
-    const seg = pts.map((p, k) => [p[key], k]).filter(([v]) => v != null);
-    if (!seg.length) return;
-    root.append(svg('path', { d: seg.map(([v, k], j) => `${j ? 'L' : 'M'}${x(k).toFixed(1)} ${y(v).toFixed(1)}`).join(' '), class: cls }));
-    for (const [v, k] of seg) root.append(svg('circle', { cx: x(k), cy: y(v), r: 3.6, class: `${cls}-dot` }));
-  };
-  path('cp', 'proj');
-  path('cum', 'act');
+  // grid + y labels
+  for (let v = Math.ceil(yMin / step - 1e-9) * step; v <= 4 + 1e-9; v += step) {
+    root.append(svg('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'grid' }));
+    const tx = svg('text', { x: L - 7, y: y(v) + 4, class: 'axis-txt', 'text-anchor': 'end' }); tx.textContent = v.toFixed(step < 0.25 ? 1 : 2).replace(/0$/, ''); root.append(tx);
+  }
+  // term GPA bars
+  const bw = Math.min(46, slot * 0.42);
   pts.forEach((p, k) => {
-    const tx = svg('text', { x: x(k), y: H - 8, class: `axis-txt${p.t === s.currentTerm ? ' cur' : ''}`, 'text-anchor': 'middle' });
+    if (p.tg == null) return;
+    const top = y(p.tg), base = H - B;
+    root.append(svg('rect', { x: x(k) - bw / 2, y: top, width: bw, height: Math.max(2, base - top), rx: 7, class: `tbar${p.proj ? ' proj' : ''}` }));
+  });
+  // cumulative: area + line + dots with value pills
+  const seg = (key) => pts.map((p, k) => [p[key], k]).filter(([v]) => v != null);
+  const act = seg('cum');
+  const line = (s2) => s2.map(([v, k], j) => `${j ? 'L' : 'M'}${x(k).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+  const proj = seg('cp');
+  if (proj.length > 1 || (proj.length === 1 && act.length)) {
+    const joined = act.length && proj[0][1] > act[act.length - 1][1] ? [act[act.length - 1], ...proj] : proj;
+    root.append(svg('path', { d: line(joined), class: 'proj' }));
+  }
+  if (act.length) {
+    if (act.length > 1) root.append(svg('path', { d: `${line(act)} L${x(act[act.length - 1][1]).toFixed(1)} ${H - B} L${x(act[0][1]).toFixed(1)} ${H - B}Z`, fill: `url(#${id})` }));
+    root.append(svg('path', { d: line(act), class: 'act' }));
+  }
+  const pill = (v, k, cls) => {
+    const g = svg('g', { class: `vpill ${cls}`, transform: `translate(${x(k).toFixed(1)} ${(y(v) - 15).toFixed(1)})` });
+    g.append(svg('rect', { x: -19, y: -10, width: 38, height: 18, rx: 9 }));
+    const tx = svg('text', { y: 3.5, 'text-anchor': 'middle' }); tx.textContent = v.toFixed(2); g.append(tx);
+    return g;
+  };
+  for (const [v, k] of proj) if (!act.some(([, kk]) => kk === k)) { root.append(svg('circle', { cx: x(k), cy: y(v), r: 5.5, class: 'proj-dot' })); root.append(pill(v, k, 'p')); }
+  for (const [v, k] of act) { root.append(svg('circle', { cx: x(k), cy: y(v), r: 5.5, class: 'act-dot' })); root.append(pill(v, k, 'a')); }
+  pts.forEach((p, k) => {
+    const tx = svg('text', { x: x(k), y: H - 9, class: `axis-txt term${p.t === s.currentTerm ? ' cur' : ''}`, 'text-anchor': 'middle' });
     tx.textContent = p.t; root.append(tx);
   });
-  return h('div', { class: 'card chart-card' },
-    h('div', { class: 'row-between' }, h('b', {}, 'Cumulative GPA'), h('span', { class: 'legend' }, h('i', { class: 'lg act' }), 'actual ', h('i', { class: 'lg proj' }), 'projected')),
-    pts.length ? root : h('p', { class: 'empty' }, 'Grades will draw your GPA line here.'));
+  return card(h('div', { class: 'trend-wrap' }, root));
 }
 
 // ---------- Pools ----------

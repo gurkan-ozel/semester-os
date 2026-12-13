@@ -1,13 +1,13 @@
 // Plan board (1.4): Course Planner's year → term rows → course chips, in the Cozy Cartoon style.
-// Hold a chip (or drag it with a mouse) to move it to another term, reorder it inside a term,
-// or drop it outside every term to delete it. Pool chips can be dragged into a term; the pool
+// Hold a chip (or drag it with a mouse) to move it to another term or reorder it inside a term;
+// dropping it outside every term changes nothing (delete from the course sheet). Pool chips can be dragged into a term; the pool
 // keeps them. Every change gets an Undo toast. Tap a grade bubble for a quick grade picker; tap
 // a code for the full course sheet; the (+) at the end of a term adds a course inline.
 // Dragging uses pointer events (works with touch on iPhone, unlike HTML5 drag and drop).
 
 import { h, ico, toast } from '../ui.js';
 import * as P from '../model/plan.js';
-import { newCourse, planMove, applyMove, deleteImpact, PlanError, termList, placeAt, undoPlan, applyUndo, moveIds } from '../model/plan-actions.js';
+import { newCourse, planMove, applyMove, PlanError, termList, placeAt, undoPlan, applyUndo, moveIds } from '../model/plan-actions.js';
 import { termName, displayCode, normCode } from '../terms.js';
 import * as A from '../anim.js';
 import * as SFX from '../sfx.js';
@@ -52,7 +52,7 @@ export function planBoard(ctx) {
   const out = [trendChart(an, anP, s), board];
   const pools = poolsTray(ctx, cs);
   if (pools) out.push(pools);
-  out.push(h('p', { class: 'grad-note board-hint' }, 'Hold a course and drag it to another term, or drop it outside every term to delete it. Tap a grade to change it.'));
+  out.push(h('p', { class: 'grad-note board-hint' }, 'Hold a course and drag it to another term or to a new spot in its term. Tap a grade to change it; tap a code for details.'));
   out.push(s.fifthYear
     ? h('button', { class: 'link-btn', type: 'button', onclick: () => {
       if (cs.some((c) => /^(FY|SUM-5)/.test(c.term))) { toast('Move or delete the fifth-year courses first.'); return; }
@@ -194,18 +194,6 @@ async function moveCourse(ctx, key, term, index) {
   settleIn(ctx, m.course.key);
   await applyMove(ctx.store, m);
   undoToast(ctx, `Moved ${displayCode(c.code)} to ${termName(term)}.`, u);
-}
-
-async function deleteCourse(ctx, key) {
-  const st = ctx.store.state;
-  const c = st.courses.get(key);
-  if (!c) return;
-  const imp = deleteImpact(st, key);
-  const u = undoPlan(st, { courses: [key], deadlines: imp.deadlines.map((d) => d.id) });
-  SFX.play('oops');
-  await ctx.store.remove('courses', key);
-  for (const d of imp.deadlines) await ctx.store.remove('deadlines', d.id);
-  undoToast(ctx, `Deleted ${displayCode(c.code)}${imp.deadlines.length ? ` and its ${imp.deadlines.length} deadline${imp.deadlines.length === 1 ? '' : 's'}` : ''}.`, u);
 }
 
 // ---------- grade bubble picker ----------
@@ -390,9 +378,8 @@ function showTarget(t) {
   document.querySelectorAll('.drop-mark').forEach((m) => m.remove());
   const g = d.ghost;
   const hint = g.querySelector('.dg-hint');
-  g.classList.toggle('trash', !t && d.kind === 'course');
-  g.classList.toggle('nope', (!t && d.kind === 'pool') || (t && !t.ok));
-  if (!t) { hint.textContent = d.kind === 'course' ? 'Drop to delete' : ''; return; }
+  g.classList.toggle('nope', !t || !t.ok);
+  if (!t) { hint.textContent = ''; return; }
   t.row.classList.add(t.ok ? 'drop' : 'nope');
   hint.textContent = t.ok ? '' : t.why;
   if (!t.ok) return;
@@ -443,10 +430,7 @@ function drop() {
   const { kind, key, code, credits } = d;
   const ctx = ctxRef;
   if (t && !t.ok) { SFX.play('oops'); abort(true); return; }
-  if (!t) {
-    if (kind === 'course') { cleanup(); deleteCourse(ctx, key); } else abort(true);
-    return;
-  }
+  if (!t) { abort(true); return; } // outside every term: nothing changes, the chip goes home
   cleanup();
   if (kind === 'course') moveCourse(ctx, key, t.term, t.index);
   else addCourse(ctx, code, t.term, t.index, { credits });

@@ -907,11 +907,9 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 .board-hint { text-align: center; }
 /* dragging */
 .drag-src { opacity: .3; transform: scale(.94); }
-.drag-ghost { position: fixed; z-index: 70; pointer-events: none; margin: 0; box-shadow: 6px 8px 0 rgba(36, 33, 45, .25); will-change: transform; }
+.drag-ghost { position: fixed; z-index: 70; pointer-events: none; margin: 0; box-shadow: 6px 8px 0 rgba(36, 33, 45, .25); will-change: transform; transition: none !important; animation: none !important; }
 .drag-ghost .dg-hint { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); white-space: nowrap; font-size: 12px; font-weight: 900; color: #fff; background: var(--ink); border-radius: 999px; padding: 2px 10px; }
 .drag-ghost .dg-hint:empty { display: none; }
-.drag-ghost.trash { background: #fde6e9; border-color: var(--danger); }
-.drag-ghost.trash .dg-hint { background: var(--danger); }
 .drag-ghost.nope { opacity: .75; }
 html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .drop-mark { display: inline-block; width: 4px; height: 32px; border-radius: 2px; background: var(--lav); animation: markPulse .8s ease-in-out infinite alternate; }
@@ -936,3 +934,31 @@ html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user
   .pc-add { width: 32px; height: 32px; }
   .tr-head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 }
+
+/* ---------- 1.4.1: GPA chart ---------- */
+.chart-card .trend-wrap { overflow: hidden; margin-top: 8px; }
+.chart-card .trend { width: 100%; height: auto; display: block; margin-top: 0; }
+.trend .band-hh { fill: #fff2c2; }
+.trend .band-h { fill: #e2f6f1; }
+.trend .band-txt { font-size: 11.5px; font-weight: 900; fill: #b88a00; letter-spacing: .02em; }
+.trend .band-h-t { fill: #0d9c8b; }
+.trend .grid { stroke: rgba(36, 33, 45, .1); stroke-width: 1; }
+.trend .axis-txt { font-size: 11.5px; font-weight: 800; fill: var(--muted); }
+.trend .axis-txt.term { font-size: 12px; }
+.trend .axis-txt.cur { fill: var(--ink); font-weight: 900; }
+.trend .tbar { fill: rgba(106, 88, 230, .16); stroke: rgba(106, 88, 230, .55); stroke-width: 2; }
+.trend .tbar.proj { fill: none; stroke-dasharray: 5 4; }
+.trend .act { fill: none; stroke: var(--teal); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.trend .act-dot { fill: var(--teal); stroke: var(--ink); stroke-width: 2.5; }
+.trend .proj { fill: none; stroke: var(--lav); stroke-width: 3.5; stroke-dasharray: 7 6; stroke-linecap: round; }
+.trend .proj-dot { fill: #fff; stroke: var(--lav); stroke-width: 3; }
+.trend .vpill rect { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.trend .vpill text { font-size: 11.5px; font-weight: 900; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.trend .vpill.p rect { stroke: var(--lav); stroke-dasharray: 3 3; }
+.trend .vpill.p text { fill: var(--lav); }
+.legend { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.legend .lg { display: inline-block; width: 16px; margin-left: 6px; }
+.legend .lg.act { border-top: 4px solid var(--teal); }
+.legend .lg.bar { height: 10px; width: 10px; border-radius: 3px; background: rgba(106, 88, 230, .16); border: 2px solid rgba(106, 88, 230, .55); }
+.chart-card > .row-between { flex-wrap: wrap; row-gap: 4px; }
+.chart-card > .row-between > b { white-space: nowrap; }
