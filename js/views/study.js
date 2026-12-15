@@ -110,6 +110,31 @@ export function timerCard(ctx, { compact = false } = {}) {
 
 // ---------- the Study tab ----------
 
+let period = 'week';
+const PERIODS = [['today', 'Today'], ['week', 'Week'], ['month', 'Month'], ['term', 'Term']];
+const PERIOD_TITLE = { today: 'Today', week: 'This week', month: 'This month', term: 'This term' };
+
+function totalsCard(ctx, courses, now) {
+  const st = ctx.store.state;
+  const t = today(st, now);
+  const range = SE.periodRange(period, t, st.settings.dayStartHour, termRange(st.settings.currentTerm, st.settings.currentTerm, now));
+  const totals = SE.totalsByCourse(sessionsOf(st), range);
+  const rows = SE.shares(totals, courses.map((c) => c.key));
+  const total = rows.reduce((a, r) => a + r.ms, 0);
+  return [
+    sectionTitle(PERIOD_TITLE[period], h('span', { class: 'muted small' }, popNum(`total-${period}`, total < 3600000 ? formatDuration(total) : `${hours1(total)} h`))),
+    h('div', { class: 'segmented period-seg', role: 'tablist', 'aria-label': 'Period' }, PERIODS.map(([id, label]) => h('button', {
+      type: 'button', role: 'tab', 'aria-pressed': String(period === id), onclick: () => { period = id; ctx.render(); } }, label))),
+    h('div', { class: 'card totals-card' }, courses.map((c, i) => {
+      const r = rows[i];
+      return h('div', { class: 'tot-row', style: { '--c': c.color } },
+        h('div', { class: 'row-between small' }, h('b', {}, courseShort(c)),
+          h('span', { class: 'muted' }, popNum(`${period}-${c.key}`, formatDuration(r.ms)), h('b', { class: 'tot-pct' }, `${r.pct}%`))),
+        h('div', { class: 'bar' }, h('i', { style: { width: `${r.pct}%` } })));
+    }), total ? null : h('p', { class: 'empty small' }, period === 'today' ? 'Nothing yet today. Tap a course above to start.' : 'No study time in this period yet.')),
+  ];
+}
+
 export function renderStudy(ctx) {
   const { store } = ctx;
   const st = store.state;
@@ -137,19 +162,11 @@ export function renderStudy(ctx) {
   }
   out.push(h('button', { class: 'add-btn', type: 'button', onclick: () => manualSheet(ctx) }, h('span', { class: 'add-plus' }, '+'), 'Add time by hand'));
 
-  // totals
-  const sessions = sessionsOf(st);
-  const week = SE.totalsByCourse(sessions, SE.weekRange(today(st, now), st.settings.dayStartHour));
-  const tr = termRange(st.settings.currentTerm, st.settings.currentTerm, now);
-  const term = SE.totalsByCourse(sessions, tr ? SE.dayRange(tr.start, tr.end, st.settings.dayStartHour) : null);
-  const maxWeek = Math.max(1, ...courses.map((c) => week.get(c.key) || 0));
-  const weekTotal = courses.reduce((a, c) => a + (week.get(c.key) || 0), 0);
-  out.push(sectionTitle('This week', h('span', { class: 'muted small' }, popNum('week-total', `${hours1(weekTotal)} h`))));
-  out.push(h('div', { class: 'card' }, courses.map((c) => h('div', { style: { '--c': c.color, marginBottom: '10px' } },
-    h('div', { class: 'row-between small' }, h('b', {}, courseShort(c)), h('span', { class: 'muted' }, popNum(`week-${c.key}`, formatDuration(week.get(c.key) || 0)), ` · term ${hours1(term.get(c.key) || 0)} h`)),
-    h('div', { class: 'bar' }, h('i', { style: { width: `${((week.get(c.key) || 0) / maxWeek) * 100}%` } }))))));
+  // totals for one period, with each course's share
+  out.push(...totalsCard(ctx, courses, now));
 
   // recent
+  const sessions = sessionsOf(st);
   const recent = sessions.sort((a, b) => SE.sessionStart(b) - SE.sessionStart(a)).slice(0, 15);
   if (recent.length) {
     out.push(h('div', { class: 'section-title' }, 'Recent sessions'));

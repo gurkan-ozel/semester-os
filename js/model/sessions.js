@@ -111,3 +111,31 @@ export function manualSession({ id, courseKey, deadlineId, day, startMin, minute
 export function sessionStart(s) {
   return s.segments && s.segments.length ? s.segments[0].start : 0;
 }
+
+/**
+ * Each key's share of the total as whole percentages that add up to exactly 100
+ * (largest remainders get the leftover points). [{ key, ms, pct }], in the keys' order.
+ */
+export function shares(totals, keys) {
+  const rows = keys.map((key) => ({ key, ms: totals.get(key) || 0 }));
+  const sum = rows.reduce((a, r) => a + r.ms, 0);
+  if (!sum) return rows.map((r) => ({ ...r, pct: 0 }));
+  const raw = rows.map((r) => (r.ms / sum) * 100);
+  const out = rows.map((r, i) => ({ ...r, pct: Math.floor(raw[i]) }));
+  let left = 100 - out.reduce((a, r) => a + r.pct, 0);
+  [...raw.keys()].sort((a, b) => (raw[b] % 1) - (raw[a] % 1)).forEach((i) => { if (left > 0 && rows[i].ms) { out[i].pct += 1; left -= 1; } });
+  return out;
+}
+
+/** The study range for a period of the Study tab: today, this week, this month or the term. */
+export function periodRange(period, todayKey, startHour, term) {
+  if (period === 'today') return dayRange(todayKey, todayKey, startHour);
+  if (period === 'month') {
+    const first = `${todayKey.slice(0, 7)}-01`;
+    const [y, m] = first.split('-').map(Number);
+    const last = `${first.slice(0, 8)}${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+    return dayRange(first, last, startHour);
+  }
+  if (period === 'term') return term ? dayRange(term.start, term.end, startHour) : null;
+  return weekRange(todayKey, startHour);
+}

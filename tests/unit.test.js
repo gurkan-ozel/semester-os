@@ -445,4 +445,21 @@ test('equivalent classes: parsed codes, CSV import, and re-import fills them', (
   eq(r.writes[0].equivalents, 'MFIN 202');
 });
 
+test('study shares: whole percentages that add up to 100', () => {
+  const m = new Map([['a', 1], ['b', 1], ['c', 1]]);
+  const r = SE.shares(m, ['a', 'b', 'c', 'z']);
+  eq(r.map((x) => x.pct).reduce((a, b) => a + b, 0), 100);
+  eq(r[3], { key: 'z', ms: 0, pct: 0 }, 'a course with no time stays at 0%');
+  eq(SE.shares(new Map([['a', 3], ['b', 1]]), ['a', 'b']).map((x) => x.pct), [75, 25]);
+  eq(SE.shares(new Map(), ['a']).map((x) => x.pct), [0]);
+});
+test('study periods: today, week, month, term ranges', () => {
+  const t = '2026-12-15'; // a Tuesday
+  eq(SE.periodRange('today', t, 4), SE.dayRange(t, t, 4));
+  eq(SE.periodRange('week', t, 4), SE.dayRange('2026-12-14', '2026-12-20', 4));
+  eq(SE.periodRange('month', t, 4), SE.dayRange('2026-12-01', '2026-12-31', 4));
+  eq(SE.periodRange('month', '2027-02-10', 4), SE.dayRange('2027-02-01', '2027-02-28', 4));
+  eq(SE.periodRange('term', t, 4, { start: '2026-09-01', end: '2027-01-31' }), SE.dayRange('2026-09-01', '2027-01-31', 4));
+});
+
 export { results };

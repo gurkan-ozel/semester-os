@@ -22,7 +22,7 @@ import { dayStatus, shouldCelebrate, studiedTodayMs, goalMinutes } from './model
 import { sessionsOf, deadlinesOf, habitsOf } from './views/common.js';
 import { flickerScene } from './views/focus.js';
 
-export const APP_VERSION = '1.4.3';
+export const APP_VERSION = '1.4.4';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'sparkle', render: renderToday },
