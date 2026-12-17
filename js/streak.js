@@ -11,8 +11,14 @@
 // - weekly N: a Mon–Sun week passes when done + freeze ≥ N. A failing finished week breaks
 //   the chain (its ticks still belong to the chain that ends there). The current week never
 //   breaks while in progress. The first week only needs as many days as it had left.
+// - Earned freezes: every EARN_EVERY X's in one chain earn a freeze (at most MAX_FREEZES kept).
+//   A missed required day (or a missing X in a finished week) spends one by itself instead of
+//   breaking the chain. Derived like everything else, so they are never stored.
 
 import { addDays, diffDays, mondayOf, weekday, minKey } from './date.js';
+
+export const EARN_EVERY = 7;
+export const MAX_FREEZES = 2;
 
 export const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365];
 
@@ -51,6 +57,7 @@ export function compute(habit, marks = {}, today) {
     if (v === 'done') totalDone++;
     else if (v === 'freeze') totalFrozen++;
   }
+  totalFrozen += res.autoUsed;
   const runs = res.runs;
   const cur = runs.length && runs[runs.length - 1].current ? runs[runs.length - 1] : null;
   return {
@@ -58,6 +65,7 @@ export function compute(habit, marks = {}, today) {
     start,
     current: cur ? cur.count : 0,
     currentRunStart: cur ? cur.start : null,
+    freezes: cur ? res.bank : 0,
     best: runs.reduce((m, r) => Math.max(m, r.count), 0),
     pastRuns: runs.filter((r) => !r.current && r.count > 0),
     totalDone,
@@ -72,7 +80,9 @@ function computeDaily(schedule, marks, start, today) {
   let run = null;
   let required = 0;
   let hit = 0;
-  const close = () => { if (run && run.count > 0) runs.push(run); run = null; };
+  let bank = 0;
+  const autoFrozen = new Set();
+  const close = () => { if (run && run.count > 0) runs.push(run); run = null; bank = 0; };
   for (let k = start; k <= today; k = addDays(k, 1)) {
     const m = marks[k];
     const req = isRequired(schedule, k);
@@ -80,10 +90,12 @@ function computeDaily(schedule, marks, start, today) {
       if (!run) run = { start: k, end: k, count: 0 };
       run.count++;
       run.end = k;
+      if (run.count % EARN_EVERY === 0) bank = Math.min(MAX_FREEZES, bank + 1);
       if (req) { required++; hit++; }
     } else if (m === 'freeze') {
       if (run) run.end = k;
     } else if (req && k !== today) {
+      if (run && bank > 0) { bank--; autoFrozen.add(k); run.end = k; continue; }
       required++;
       close();
     }
@@ -92,6 +104,9 @@ function computeDaily(schedule, marks, start, today) {
   return {
     runs: runs.map((r) => ({ current: false, ...r })),
     completionPct: required ? Math.round((hit / required) * 100) : null,
+    bank,
+    autoFrozen,
+    autoUsed: autoFrozen.size,
   };
 }
 
@@ -102,7 +117,9 @@ function computeWeekly(times, marks, start, today) {
   let weeksTotal = 0;
   let weeksPassed = 0;
   let week = null;
-  const close = () => { if (run && run.count > 0) runs.push(run); run = null; weeks = 0; };
+  let bank = 0;
+  let autoUsed = 0;
+  const close = () => { if (run && run.count > 0) runs.push(run); run = null; weeks = 0; bank = 0; };
   const thisMonday = mondayOf(today);
 
   for (let mon = mondayOf(start); mon <= thisMonday; mon = addDays(mon, 7)) {
@@ -119,14 +136,19 @@ function computeWeekly(times, marks, start, today) {
     }
     // The first (partial) week only asks for as many days as it had.
     const need = Math.min(times, diffDays(from, sun) + 1);
-    const passed = done + frozen >= need;
+    let passed = done + frozen >= need;
     const isCurrent = mon === thisMonday;
 
     if (doneKeys.length) {
       if (!run) run = { start: doneKeys[0], end: lastKey, count: 0 };
-      run.count += done;
+      for (let i = 0; i < done; i++) {
+        run.count++;
+        if (run.count % EARN_EVERY === 0) bank = Math.min(MAX_FREEZES, bank + 1);
+      }
     }
     if (run && lastKey && lastKey > run.end) run.end = lastKey;
+    const short = need - done - frozen;
+    if (!passed && !isCurrent && run && short <= bank) { bank -= short; autoUsed += short; passed = true; }
 
     if (isCurrent) {
       week = { done, frozen, need, passed };
@@ -142,5 +164,8 @@ function computeWeekly(times, marks, start, today) {
     completionPct: weeksTotal ? Math.round((weeksPassed / weeksTotal) * 100) : null,
     week,
     weeks: run ? weeks : 0,
+    bank,
+    autoFrozen: new Set(),
+    autoUsed,
   };
 }

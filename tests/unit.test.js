@@ -206,6 +206,26 @@ test('auto rule ticks study days and untick after delete', () => {
   eq(compute(h, marks, '2026-12-10').current, 1);
   eq(compute(h, marks, '2026-12-12').current, 0, 'unmarked 11th breaks the chain');
 });
+test('earned freezes fill a missed day by themselves', () => {
+  const h = { since: '2026-12-01', schedule: { type: 'daily' } };
+  const days = (from, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`2026-12-${String(from + i).padStart(2, '0')}`, 'done']));
+  const short = { ...days(1, 6), ...days(8, 2) }; // 6 in a row, miss the 7th
+  eq(compute(h, short, '2026-12-09').current, 2, 'no freeze before 7 in a row');
+  const long = { ...days(1, 7), ...days(9, 2) }; // 7 in a row earns one, the 8th is missed
+  const r = compute(h, long, '2026-12-10');
+  eq([r.current, r.freezes, [...r.autoFrozen], r.totalFrozen], [9, 0, ['2026-12-08'], 1]);
+  const two = { ...days(1, 7), ...days(10, 1) }; // two missed days, one freeze
+  eq(compute(h, two, '2026-12-10').current, 1, 'second miss breaks');
+  eq(compute(h, days(1, 15), '2026-12-15').freezes, 2, 'capped at two');
+  eq(compute(h, days(1, 7), '2026-12-08').freezes, 1, 'today never spends one');
+});
+test('earned freezes cover a short week', () => {
+  const h = { since: '2026-11-02', schedule: { type: 'weekly', times: 3 } };
+  const m = { '2026-11-02': 'done', '2026-11-03': 'done', '2026-11-04': 'done', '2026-11-09': 'done', '2026-11-10': 'done', '2026-11-11': 'done',
+    '2026-11-12': 'done', '2026-11-16': 'done', '2026-11-17': 'done', '2026-11-23': 'done' };
+  const r = compute(h, m, '2026-11-24'); // 7th X earns one; week of 16th is one short
+  eq([r.current, r.freezes, r.totalFrozen], [10, 0, 1]);
+});
 test('auto rule for one course', () => {
   const h = { autoRule: { minMinutes: 10, courseKey: 'A' }, marks: {} };
   eq([...autoDays(h, [sess('a', 'B', at(12, 10), 60)], 4)], []);

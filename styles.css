@@ -157,6 +157,13 @@ button { cursor: pointer; -webkit-user-select: none; user-select: none; }
   font-size: 13px; font-weight: 800; padding: 3px 10px 3px 6px;
   background: var(--paper); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 2px 2px 0 var(--ink);
 }
+.hc-badges { display: flex; align-items: center; gap: 6px; flex: none; }
+.hc-freezes {
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  font-size: 13px; font-weight: 800; padding: 3px 10px 3px 6px; color: var(--ice-ink);
+  background: var(--ice); border: 2px solid var(--ink); border-radius: 999px; box-shadow: 2px 2px 0 var(--ink);
+}
+.hc-saved { display: flex; align-items: center; gap: 4px; color: var(--ice-ink); font-weight: 800; margin-bottom: 2px; }
 .hc-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 10px; }
 .hc-streak { min-width: 0; }
 .hc-num-wrap { display: flex; align-items: center; gap: 4px; position: relative; }

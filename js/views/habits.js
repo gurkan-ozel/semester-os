@@ -5,7 +5,7 @@
 // sessions every time, so they need no tap and vanish if the session is deleted.
 
 import { h, ico, sheet, field, errorBox, toast, confirmSheet, select, closeSheet } from '../ui.js';
-import { compute, isRequired, crossedMilestone } from '../streak.js';
+import { compute, isRequired, crossedMilestone, EARN_EVERY, MAX_FREEZES } from '../streak.js';
 import * as D from '../date.js';
 import { cleanHabit, HabitError, effectiveMarks, autoDays, MAX_HABITS } from '../model/habits.js';
 import { PALETTE, courseShort } from '../model/courses.js';
@@ -46,7 +46,7 @@ function dayState(habit, v, k) {
   const m = v.marks[k];
   if (k > v.t) return 'future';
   if (m === 'done') return 'done';
-  if (m === 'freeze') return 'freeze';
+  if (m === 'freeze' || v.r.autoFrozen.has(k)) return 'freeze';
   if (k < v.r.start) return 'pre';
   if (habit.schedule.type === 'weekdays' && !isRequired(habit.schedule, k)) return 'off';
   if (habit.schedule.type === 'weekly') return 'open';
@@ -89,7 +89,10 @@ function buildCard(ctx, habit, idx) {
   const head = h('header', { class: 'hc-head' },
     h('button', { type: 'button', class: 'hc-name', onclick: () => calendarSheet(ctx, habit.id), 'aria-label': `${habit.name}: open calendar` },
       h('span', { class: 'nm' }, habit.name), ico('chevR', { size: 16, width: 5 })),
-    r.best > 0 ? h('span', { class: 'hc-best' }, ico('trophy', { size: 18, fill: '#ffd23f', width: 3.6 }), `best ${r.best}`) : null);
+    h('div', { class: 'hc-badges' },
+      r.freezes > 0 ? h('span', { class: 'hc-freezes', title: `${r.freezes} saved freeze${r.freezes > 1 ? 's' : ''}: a missed day uses one by itself`,
+        'aria-label': `${r.freezes} saved freeze${r.freezes > 1 ? 's' : ''}` }, ico('snow', { size: 16, width: 4 }), String(r.freezes)) : null,
+      r.best > 0 ? h('span', { class: 'hc-best' }, ico('trophy', { size: 18, fill: '#ffd23f', width: 3.6 }), `best ${r.best}`) : null));
 
   const cur = r.current;
   const unit = cur === 0 ? (r.best > 0 ? 'start a new chain!' : "let's start!")
@@ -128,6 +131,7 @@ function buildCard(ctx, habit, idx) {
   }
 
   const status = h('div', { class: 'hc-status' });
+  if (mark !== 'done' && r.autoFrozen.has(D.addDays(t, -1))) status.append(h('span', { class: 'hc-saved' }, ico('snow', { size: 14, width: 4 }), 'A freeze saved yesterday'));
   if (mark === 'done') status.append(habit.autoRule ? 'Your study time secured it' : 'Chain secured for today');
   else if (mark === 'freeze') status.append('Frozen today: the chain is safe');
   else if (habit.schedule.type === 'weekly' && r.week) {
@@ -286,7 +290,7 @@ function breakNotes(ctx) {
             await A.flyTo(n, document.querySelector('.stats-anchor') || document.querySelector('#tabbar button[aria-current="page"] .ti'));
             await ctx.store.put('habits', { ...habit, seenBreak: key, updatedAt: Date.now() });
           } }, 'Send to trophy shelf'),
-          habit.autoRule ? null : h('button', { type: 'button', class: 'mini-btn', onclick: () => calendarSheet(ctx, habit.id, D.monthStart(D.addDays(lp.end, 1))) }, 'I forgot to tick'))));
+          h('button', { type: 'button', class: 'mini-btn', onclick: () => calendarSheet(ctx, habit.id, D.monthStart(D.addDays(lp.end, 1))) }, habit.autoRule ? 'Freeze that day' : 'I forgot to tick'))));
     notes.push(note);
   }
   return notes;
@@ -439,7 +443,7 @@ export function calendarSheet(ctx, id, month) {
           h('div', { class: 'cal-title' }, D.formatMonthYear(mon)),
           h('button', { type: 'button', class: 'round-btn', 'aria-label': 'Next month', disabled: mon >= D.monthStart(t), onclick: () => { mon = D.addMonths(mon, 1); fill(); } }, ico('chevR', { size: 20, width: 5 }))),
         grid,
-        h('p', { class: 'cal-legend' }, habit.autoRule ? 'Study days tick themselves. Tap a day to freeze it.' : 'Tap a day to cycle: X, then freeze, then empty.'),
+        h('p', { class: 'cal-legend' }, habit.autoRule ? 'Study days tick themselves. Tap a day to freeze it.' : 'Tap a day to cycle: X, then freeze, then empty.', ` Every ${EARN_EVERY} in a row earns a freeze (keep up to ${MAX_FREEZES}); a missed day uses one by itself.`),
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'secondary-btn', onclick: () => { close(); setTimeout(() => habitSheet(ctx, ctx.store.state.habits.get(id)), 240); } }, 'Edit chain'),
           h('button', { type: 'button', class: 'ghost-btn', onclick: close }, 'Close')));
