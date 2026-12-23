@@ -108,6 +108,26 @@ export function manualSession({ id, courseKey, deadlineId, day, startMin, minute
   };
 }
 
+// ---------- How it went: productivity 1–10 and a comment (both optional) ----------
+
+export const MAX_NOTE = 500;
+
+/** {productivity: 1..10 | null, note: string} from anything typed or imported. */
+export function cleanReview({ productivity, note } = {}) {
+  return {
+    productivity: Number.isInteger(productivity) && productivity >= 1 && productivity <= 10 ? productivity : null,
+    note: typeof note === 'string' ? note.trim().slice(0, MAX_NOTE) : '',
+  };
+}
+
+/** `s` with the review fields it never had taken from `other` (a cleared one stays cleared). */
+export function fillReview(s, other) {
+  if (!other || (s.productivity !== undefined && s.note !== undefined)) return s;
+  const out = { ...s };
+  for (const k of ['productivity', 'note']) if (out[k] === undefined && other[k] !== undefined) out[k] = other[k];
+  return out;
+}
+
 export function sessionStart(s) {
   return s.segments && s.segments.length ? s.segments[0].start : 0;
 }

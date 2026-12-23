@@ -70,7 +70,54 @@ export async function stopStudy(ctx, btn) {
   }
   await store.patchSettings({ active: null });
   if (!s) { toast('Under a minute, so nothing was saved.'); return; }
-  toast(`Saved ${formatDuration(SE.sessionMs(s))} of ${courseShort(store.state.courses.get(s.courseKey), s.courseKey)}.`);
+  setTimeout(() => reviewSheet(ctx, s), A.reduced() ? 0 : 500); // let the "+min" reaction show first
+}
+
+// ---------- how it went: productivity 1–10 + a comment ----------
+
+/** The two optional inputs, shared by every session sheet. `value()` returns the cleaned review. */
+function reviewFields(s = {}) {
+  let score = s.productivity || null;
+  const buttons = Array.from({ length: 10 }, (_, i) => h('button', {
+    type: 'button', 'aria-label': `Productivity ${i + 1} out of 10`,
+    onclick: () => { score = score === i + 1 ? null : i + 1; paint(); }, // tap again to clear
+  }, String(i + 1)));
+  const paint = () => buttons.forEach((b, i) => {
+    b.setAttribute('aria-pressed', String(score === i + 1));
+    b.classList.toggle('on', score != null && i < score);
+  });
+  paint();
+  const note = h('textarea', { class: 'input textarea', maxlength: String(SE.MAX_NOTE), placeholder: 'What did you work on? What helped, what got in the way?', value: s.note || '' });
+  return {
+    nodes: [
+      h('div', { class: 'form-field', role: 'group', 'aria-label': 'Productivity' },
+        h('span', { class: 'row-between' }, h('span', {}, 'How productive was it?'), h('span', { class: 'small' }, '1 not at all · 10 very')),
+        h('div', { class: 'score-row' }, buttons)),
+      field('Comment (optional)', note),
+    ],
+    value: () => SE.cleanReview({ productivity: score, note: note.value }),
+  };
+}
+
+/** Opens right after "Stop & save". The session is already saved, so skipping loses nothing. */
+function reviewSheet(ctx, s) {
+  const { state } = ctx.store;
+  sheet('How did it go?', (close) => {
+    const review = reviewFields(s);
+    return [
+      h('p', { class: 'muted' }, `Saved ${formatDuration(SE.sessionMs(s))} of ${courseShort(state.courses.get(s.courseKey), s.courseKey)}.`),
+      ...review.nodes,
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+          const cur = ctx.store.state.ownSessions.get(s.id);
+          close();
+          if (!cur) return; // deleted meanwhile on another device
+          SFX.play('coin');
+          await ctx.store.put('sessions', { ...cur, ...review.value(), updatedAt: Date.now() });
+        } }, 'Save'),
+        h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Skip')),
+    ];
+  }, { color: courseColor(state, s.courseKey) });
 }
 
 /** The "Zoom" pill: opens the rain scene full screen (with or without a running timer). */
@@ -174,8 +221,9 @@ export function renderStudy(ctx) {
       h('span', { class: 'dot' }),
       h('span', { class: 'r-main' },
         h('div', { class: 'r-title' }, courseChip(st, s.courseKey)),
-        h('div', { class: 'r-sub' }, sessionRowText(s), s.deadlineId && st.deadlines.get(s.deadlineId) ? ` · ${st.deadlines.get(s.deadlineId).title}` : '', s.live ? ' · Ders Zamanı' : s.source === 'import' ? ' · imported' : '')),
-      h('span', { class: 'r-side' }, formatDuration(SE.sessionMs(s)))))));
+        h('div', { class: 'r-sub' }, sessionRowText(s), s.deadlineId && st.deadlines.get(s.deadlineId) ? ` · ${st.deadlines.get(s.deadlineId).title}` : '', s.live ? ' · Ders Zamanı' : s.source === 'import' ? ' · imported' : ''),
+        s.note ? h('div', { class: 'r-note' }, s.note) : null),
+      h('span', { class: 'r-side' }, formatDuration(SE.sessionMs(s)), s.productivity ? h('span', { class: 'score-tag', 'aria-label': `Productivity ${s.productivity} out of 10` }, `${s.productivity}/10`) : null)))));
   }
   return out;
 }
@@ -201,10 +249,11 @@ function manualSheet(ctx) {
     const day = h('input', { class: 'input', type: 'date', value: today(st, now) });
     const start = h('input', { class: 'input', type: 'time', value: '14:00' });
     const mins = h('input', { class: 'input', type: 'number', min: '1', max: '960', inputmode: 'numeric', value: '60' });
+    const review = reviewFields();
     return [
       field('Course', course), dlWrap,
       h('div', { class: 'grid2' }, field('Day', day), field('Start', start)),
-      field('Minutes', mins), err,
+      field('Minutes', mins), ...review.nodes, err,
       h('div', { class: 'actions' }, h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
         const s = SE.manualSession({ id: newId(), courseKey: course.value, deadlineId: dlWrap.querySelector('select').value || null,
           day: day.value, startMin: parseHHMM(start.value) ?? 0, minutes: Number(mins.value), now: Date.now() });
@@ -212,7 +261,7 @@ function manualSheet(ctx) {
         if (!s || !day.value) return err.show('Check the day and minutes (1 to 960).');
         SFX.play('coin');
         ctx.afterRender(rememberNumbers());
-        await ctx.store.put('sessions', s);
+        await ctx.store.put('sessions', { ...s, ...review.value() });
         close();
         toast(`Added ${formatDuration(SE.sessionMs(s))}.`);
       } }, 'Add'), h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
@@ -225,6 +274,8 @@ function editSessionSheet(ctx, s) {
   if (s.live) {
     sheet('Session from Ders Zamanı', (close) => [
       h('p', { class: 'muted' }, `${courseLabel(st.courses.get(s.courseKey))} · ${sessionRowText(s)} · ${formatDuration(SE.sessionMs(s))}`),
+      s.productivity ? h('p', {}, 'Productivity: ', h('b', {}, `${s.productivity}/10`)) : null,
+      s.note ? h('p', { class: 'session-note' }, s.note) : null,
       h('p', {}, 'This comes live from Ders Zamanı, so Semester OS only reads it. To change or delete it, use Ders Zamanı.'),
       h('div', { class: 'actions' }, h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'OK')),
     ]);
@@ -236,12 +287,13 @@ function editSessionSheet(ctx, s) {
     const refreshDl = (keep) => dlWrap.replaceChildren(field('Counts toward', deadlinePicker(st, course.value, keep ? s.deadlineId : '')));
     course.addEventListener('change', () => refreshDl(false));
     refreshDl(true);
+    const review = reviewFields(s);
     return [
       h('p', { class: 'muted' }, `${sessionRowText(s)} · ${formatDuration(SE.sessionMs(s))}`),
-      field('Course', course), dlWrap,
+      field('Course', course), dlWrap, ...review.nodes,
       h('div', { class: 'actions' },
         h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
-          await ctx.store.put('sessions', { ...s, courseKey: course.value, deadlineId: dlWrap.querySelector('select').value || null, updatedAt: Date.now() });
+          await ctx.store.put('sessions', { ...s, courseKey: course.value, deadlineId: dlWrap.querySelector('select').value || null, ...review.value(), updatedAt: Date.now() });
           close();
         } }, 'Save'),
         h('button', { class: 'danger-btn', type: 'button', onclick: () => confirmSheet('Delete this session?', 'Chains it ticked will update too.', 'Delete', () => { SFX.play('oops'); return ctx.store.remove('sessions', s.id); }, { danger: true }) }, 'Delete'),

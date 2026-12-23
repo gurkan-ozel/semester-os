@@ -821,7 +821,7 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 .fx-ring.dashed { width: 90px; height: 90px; border: 4px dashed var(--pink); }
 
 /* numbers that flip (popNumber needs a positioned parent) */
-.pop-host { position: relative; display: inline-block; }
+.pop-host { position: relative; display: inline-block; white-space: nowrap; }
 [data-pop] { display: inline-block; }
 .kpi .val.flash-up [data-pop] { animation: flashUp 1.4s ease-out; }
 .kpi .val.flash-down [data-pop] { animation: flashDown 1.4s ease-out; }
@@ -984,3 +984,15 @@ html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user
 .period-seg button { min-height: 38px; font-size: 14px; }
 .totals-card .tot-row { margin-bottom: 10px; }
 .tot-pct { display: inline-block; min-width: 42px; text-align: right; margin-left: 8px; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* ---------- how a session went: 1–10 + comment ---------- */
+.score-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.score-row button {
+  min-height: 44px; border: 2.5px solid var(--ink); border-radius: 14px 16px 12px 17px; background: var(--paper);
+  color: var(--ink); font-size: 16px; font-weight: 900; transition: transform .2s var(--spring);
+}
+.score-row button.on { background: var(--sun); }
+.score-row button[aria-pressed="true"] { transform: scale(1.08) rotate(-3deg); box-shadow: var(--shadow-sm); }
+.score-tag { display: block; width: fit-content; margin: 4px 0 0 auto; padding: 0 7px; border: 2px solid var(--ink); border-radius: 999px; background: var(--sun); font-size: 12px; }
+.row .r-note { font-size: 13px; font-weight: 700; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.session-note { white-space: pre-wrap; overflow-wrap: anywhere; }

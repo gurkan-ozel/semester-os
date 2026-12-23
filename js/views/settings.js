@@ -8,7 +8,7 @@ import { TERM_IDS, termName, termRange } from '../terms.js';
 import { formatShort } from '../date.js';
 import { exportAll } from '../store.js';
 import { formatDuration } from '../time.js';
-import { sessionMs } from '../model/sessions.js';
+import { sessionMs, fillReview } from '../model/sessions.js';
 import * as SFX from '../sfx.js';
 
 export function openSettings(ctx) {
@@ -174,7 +174,11 @@ async function importDersZamani(ctx) {
           }))))) : null,
       h('div', { class: 'actions' },
         h('button', { class: 'primary-btn', type: 'button', disabled: res.unmatched.length > 0 || !res.ready.length, onclick: async () => {
-          await ctx.store.putMany('sessions', res.ready);
+          // importing again must not replace a rating or comment given here
+          await ctx.store.putMany('sessions', res.ready.map((s) => {
+            const { productivity, note } = ctx.store.state.ownSessions.get(s.id) || {};
+            return { ...s, ...fillReview({ productivity, note }, s) };
+          }));
           await ctx.store.patchSettings({ imports: { ...(st.settings.imports || {}), dersZamani: Date.now() } });
           close();
           toast(`${res.ready.length} sessions imported.`);

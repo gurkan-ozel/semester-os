@@ -5,6 +5,7 @@ import { parseCSV, parseCoursesCsv } from '../js/import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain, matchCourse } from '../js/import/backups.js';
 import { mergeCourses, termCourses, courseLabel, shiftGrade, equivCodes } from '../js/model/courses.js';
 import * as SE from '../js/model/sessions.js';
+const { cleanReview, fillReview } = SE;
 import { cleanDeadline, dueTs, loggedMs } from '../js/model/deadlines.js';
 import { cleanHabit, effectiveMarks, autoDays } from '../js/model/habits.js';
 import { compute } from '../js/streak.js';
@@ -138,6 +139,21 @@ test('Ders Zamanı import matches by code + term, lists the rest', () => {
   const linked = resolveDersZamani(parsed, coursesMap(), { p: 'MATH203@SO1' }, NOW);
   eq(linked.ready.length, 2);
   eq(resolveDersZamani(parsed, coursesMap(), { p: 'skip' }, NOW).unmatched.length, 0);
+});
+test('Ders Zamanı productivity and note come along', () => {
+  const raw = JSON.parse(DZ);
+  Object.assign(raw.sessions[0], { note: '  Ch. 4 ', mood: 5, ratings: { overall: 7, productivity: 9 } });
+  Object.assign(raw.sessions[1], { note: 3, ratings: { productivity: 11 } });
+  const all = parseDersZamani(JSON.stringify(raw), { currentTerm: 'SO1', now: NOW }).groups.flatMap((g) => g.sessions);
+  eq([all[0].productivity, all[0].note], [9, 'Ch. 4']);
+  eq(['productivity' in all[1], 'note' in all[1]], [false, false], 'broken values ignored');
+});
+test('session review: cleaning and filling', () => {
+  eq(cleanReview({ productivity: 10, note: ' ok ' }), { productivity: 10, note: 'ok' });
+  eq([0, 11, 5.5, '7', undefined].map((productivity) => cleanReview({ productivity }).productivity), [null, null, null, null, null]);
+  eq(cleanReview({ note: 'x'.repeat(900) }).note.length, 500);
+  eq(fillReview({ id: 1 }, { productivity: 8, note: 'a' }), { id: 1, productivity: 8, note: 'a' });
+  eq(fillReview({ productivity: null, note: '' }, { productivity: 8, note: 'a' }), { productivity: null, note: '' }, 'cleared stays cleared');
 });
 test('loose course matching within a term', () => {
   const m = new Map([['BUMA2(MATH103)@SO1', { key: 'BUMA2(MATH103)@SO1', code: 'BUMA2(MATH103)', term: 'SO1' }],

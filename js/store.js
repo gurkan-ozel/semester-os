@@ -8,6 +8,7 @@
 // `live: true`), matched to courses. The Firebase backend feeds Ders Zamanı's raw data.
 
 import { parseDersZamani, resolveDersZamani } from './import/backups.js';
+import { fillReview } from './model/sessions.js';
 
 export const COLLECTIONS = ['courses', 'sessions', 'deadlines', 'habits', 'pools'];
 
@@ -36,7 +37,7 @@ export function createStore(backend) {
     state.dersZamani = liveDersZamani(state.dersZamaniRaw, state.courses, state.settings);
     const all = new Map();
     for (const s of state.dersZamani.ready) all.set(s.id, s);
-    for (const [id, s] of state.ownSessions) all.set(id, s); // an imported copy (same id) wins
+    for (const [id, s] of state.ownSessions) all.set(id, fillReview(s, all.get(id))); // an imported copy (same id) wins
     state.sessions = all;
   };
   const subs = new Set();

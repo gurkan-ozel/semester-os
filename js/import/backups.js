@@ -7,7 +7,7 @@ import { normCode, termForDay, courseKey } from '../terms.js';
 import { dayKey, isKey } from '../date.js';
 import { cleanSchedule } from '../model/schedule.js';
 import { cleanName } from '../model/habits.js';
-import { MAX_SEGMENT } from '../model/sessions.js';
+import { MAX_SEGMENT, cleanReview } from '../model/sessions.js';
 
 const MIN_TS = Date.UTC(2015, 0, 1);
 
@@ -50,12 +50,15 @@ export function parseDersZamani(text, { currentTerm, dayStartHour = 4, now = Dat
     const segments = g ? cleanSegments(s.segments, now) : [];
     if (!g || !segments.length) { skipped++; continue; }
     const term = termForDay(dayKey(segments[0].start, dayStartHour), currentTerm, now);
+    const review = cleanReview({ productivity: s.ratings && s.ratings.productivity, note: s.note });
     g.sessions.push({
       id: `dz-${String(s.id || segments[0].start).slice(0, 80)}`,
       segments,
       source: 'import',
       createdAt: Number.isFinite(s.createdAt) ? s.createdAt : segments[0].start,
       guessKey: term ? courseKey(g.code, term) : null,
+      ...(review.productivity ? { productivity: review.productivity } : {}),
+      ...(review.note ? { note: review.note } : {}),
     });
   }
   const warnings = skipped ? [`${skipped} broken session(s) were skipped.`] : [];
