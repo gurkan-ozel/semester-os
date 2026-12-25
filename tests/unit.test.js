@@ -5,6 +5,7 @@ import { parseCSV, parseCoursesCsv } from '../js/import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain, matchCourse } from '../js/import/backups.js';
 import { mergeCourses, termCourses, courseLabel, shiftGrade, equivCodes } from '../js/model/courses.js';
 import * as SE from '../js/model/sessions.js';
+import { coursesCsv } from '../js/export-csv.js';
 const { cleanReview, fillReview } = SE;
 import { cleanDeadline, dueTs, loggedMs } from '../js/model/deadlines.js';
 import { cleanHabit, effectiveMarks, autoDays } from '../js/model/habits.js';
@@ -77,6 +78,24 @@ test('parseCoursesCsv reads courses and settings', () => {
   const m = r.courses.find((c) => c.code === 'MATH101');
   eq([m.term, m.credits, m.grade, m.expected], ['FR1', 4, 'B', 'A-']);
   eq(r.courses.find((c) => c.code === 'ECON201').instructor, 'Ayşe Yılmaz');
+});
+test('export → import gives the same plan back', () => {
+  const src = parseCoursesCsv(CSV);
+  const courses = new Map(mergeCourses(new Map(), src.courses, NOW).writes.map((c) => [c.key, c]));
+  const m = courses.get('MATH203@SO1');
+  Object.assign(m, { instructor: 'Kaya, "Ali"; Ş.', notes: 'first || line\n[todo] second', retakeOf: 'MATH101@FR1', equivalents: 'MFIN 202, FIN 301', includeInGpa: false, order: 0 });
+  courses.get('ECON201@SO1').order = 1;
+  const pools = new Map(src.pools.map((p, i) => [String(i), { ...p, id: String(i) }]));
+  const text = coursesCsv({ courses, pools, settings: { currentTerm: 'SO1', target: 3.5, gradCredits: 120, fifthYear: true, active: null } }, NOW);
+  const back = parseCoursesCsv(text);
+  eq(back.settings, { fifthYear: true, currentSemId: 'SO1', target: 3.5, gradCredits: 120 });
+  eq(back.pools, src.pools);
+  eq(back.warnings, []);
+  eq(back.courses.filter((c) => c.term === 'SO1').slice(0, 2).map((c) => c.code), ['MATH203', 'ECON201'], 'board order kept');
+  const b = back.courses.find((c) => c.code === 'MATH203');
+  eq([b.instructor, b.notes, b.retakeOf, b.equivalents, b.includeInGpa], ['Kaya, "Ali"; Ş.', 'first / line\n[todo] second', 'MATH101@FR1', 'MFIN 202, FIN 301', false]);
+  eq(back.courses.length, src.courses.length);
+  eq(mergeCourses(courses, back.courses.filter((c) => c.code !== 'MATH203'), NOW).unchanged, 5);
 });
 test('parseCoursesCsv rejects other files', () => throws(() => parseCoursesCsv('a,b\n1,2'), 'no columns'));
 

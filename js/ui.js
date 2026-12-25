@@ -120,8 +120,10 @@ export function pickFile(accept) {
   });
 }
 
+/** Saves a file: a string as it is (CSV), anything else as JSON. */
 export function download(name, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const blob = typeof data === 'string' ? new Blob([data], { type: 'text/csv' })
+    : new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name });
   document.body.append(a);

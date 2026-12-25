@@ -7,6 +7,7 @@ import { mergeCourses, courseLabel, poolDocs } from '../model/courses.js';
 import { TERM_IDS, termName, termRange } from '../terms.js';
 import { formatShort } from '../date.js';
 import { exportAll } from '../store.js';
+import { coursesCsv } from '../export-csv.js';
 import { formatDuration } from '../time.js';
 import { sessionMs, fillReview } from '../model/sessions.js';
 import * as SFX from '../sfx.js';
@@ -43,6 +44,15 @@ export function openSettings(ctx) {
       ctx.mode === 'firebase' ? null : h('button', { class: 'ghost-btn', type: 'button', onclick: () => importDersZamani(ctx) }, `Import Ders Zamanı backup${when('dersZamani')}`),
       h('button', { class: 'ghost-btn', type: 'button', onclick: () => importX(ctx) }, `Import X backup${when('x')}`),
       h('p', { class: 'hint' }, 'Re-importing asks whether your Planner changes or the file wins. It never deletes anything.'),
+
+      h('div', { class: 'section-title' }, 'Take your plan to Course Planner'),
+      h('button', { class: 'secondary-btn', type: 'button', onclick: () => {
+        const { courses, pools, settings } = ctx.store.state;
+        if (!courses.size) { toast('No courses to export yet.'); return; }
+        download('courses.csv', coursesCsv({ courses, pools, settings }));
+        toast(`courses.csv saved with ${courses.size} course${courses.size === 1 ? '' : 's'}.`);
+      } }, 'Export courses.csv'),
+      h('p', { class: 'hint' }, 'Has your terms, grades, notes and pools. In Course Planner, open Data and choose Load CSV: the file replaces the whole plan there. Comments on a term exist only in Course Planner, so they are not in the file.'),
 
       h('div', { class: 'section-title' }, 'Backup'),
       h('button', { class: 'secondary-btn', type: 'button', onclick: () => {
