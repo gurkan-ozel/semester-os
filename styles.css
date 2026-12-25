@@ -921,6 +921,16 @@ html.focus-lock, html.focus-lock body { overflow: hidden; }
 html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .drop-mark { display: inline-block; width: 4px; height: 32px; border-radius: 2px; background: var(--lav); animation: markPulse .8s ease-in-out infinite alternate; }
 @keyframes markPulse { from { opacity: .5; } to { opacity: 1; } }
+/* the bin: beside the board on wide screens, bottom right corner on phones */
+.trash-bin { position: fixed; z-index: 60; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  right: 14px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 14px); width: 84px; height: 84px;
+  background: var(--paper); color: var(--danger); border: var(--stroke) dashed var(--danger); border-radius: var(--wob);
+  font-size: 13px; font-weight: 900; animation: popIn .2s var(--spring); transition: transform .2s var(--spring), background-color .15s; }
+.trash-bin.over { background: var(--danger); color: #fff; border: var(--stroke) solid var(--ink); transform: scale(1.1); }
+@media (min-width: 1100px) {
+  .trash-bin { right: auto; bottom: auto; left: calc((100vw - 760px) / 4 - 75px); top: calc(50vh - 120px); width: 150px; height: 200px; font-size: 16px; }
+  .trash-bin .ico { width: 52px; height: 52px; }
+}
 /* grade bubble picker */
 .grade-pop { position: fixed; z-index: 65; width: 232px; padding: 10px; background: var(--paper); border: var(--stroke) solid var(--ink); border-radius: 18px; box-shadow: var(--shadow); animation: popIn .2s var(--spring); }
 .gp-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }

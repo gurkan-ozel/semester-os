@@ -1,13 +1,13 @@
 // Plan board (1.4): Course Planner's year → term rows → course chips, in the Cozy Cartoon style.
 // Hold a chip (or drag it with a mouse) to move it to another term or reorder it inside a term;
-// dropping it outside every term changes nothing (delete from the course sheet). Pool chips can be dragged into a term; the pool
-// keeps them. Every change gets an Undo toast. Tap a grade bubble for a quick grade picker; tap
+// dropping it outside every term changes nothing, except on the trash bin that shows while a course is
+// dragged. Pool chips can be dragged into a term; the pool keeps them, so they get no bin. Every change gets an Undo toast. Tap a grade bubble for a quick grade picker; tap
 // a code for the full course sheet; the (+) at the end of a term adds a course inline.
 // Dragging uses pointer events (works with touch on iPhone, unlike HTML5 drag and drop).
 
 import { h, ico, toast } from '../ui.js';
 import * as P from '../model/plan.js';
-import { newCourse, planMove, applyMove, PlanError, termList, placeAt, undoPlan, applyUndo, moveIds } from '../model/plan-actions.js';
+import { newCourse, planMove, applyMove, PlanError, termList, placeAt, undoPlan, applyUndo, moveIds, deleteImpact } from '../model/plan-actions.js';
 import { termName, displayCode, normCode } from '../terms.js';
 import { equivCodes } from '../model/courses.js';
 import * as A from '../anim.js';
@@ -53,7 +53,7 @@ export function planBoard(ctx) {
   const out = [trendChart(an, anP, s), board];
   const pools = poolsTray(ctx, cs);
   if (pools) out.push(pools);
-  out.push(h('p', { class: 'grad-note board-hint' }, 'Hold a course and drag it to another term or to a new spot in its term. Tap a grade to change it; tap a code for details.'));
+  out.push(h('p', { class: 'grad-note board-hint' }, 'Hold a course and drag it to another term or to a new spot in its term, or drop it on the bin to delete it. Tap a grade to change it; tap a code for details.'));
   out.push(s.fifthYear
     ? h('button', { class: 'link-btn', type: 'button', onclick: () => {
       if (cs.some((c) => /^(FY|SUM-5)/.test(c.term))) { toast('Move or delete the fifth-year courses first.'); return; }
@@ -198,6 +198,19 @@ async function moveCourse(ctx, key, term, index) {
   undoToast(ctx, `Moved ${displayCode(c.code)} to ${termName(term)}.`, u);
 }
 
+/** Dropped on the bin: the course leaves with its deadlines, as in the course sheet. Study sessions stay. */
+async function trashCourse(ctx, key) {
+  const st = ctx.store.state;
+  const c = st.courses.get(key);
+  if (!c) return;
+  const ids = deleteImpact(st, key).deadlines.map((x) => x.id);
+  const u = undoPlan(st, { courses: [key], deadlines: ids });
+  SFX.play('oops'); A.haptic();
+  await ctx.store.remove('courses', key);
+  for (const id of ids) await ctx.store.remove('deadlines', id);
+  undoToast(ctx, `Deleted ${displayCode(c.code)}${ids.length ? ` and its ${ids.length} deadline${ids.length === 1 ? '' : 's'}` : ''}.`, u);
+}
+
 // ---------- grade bubble picker ----------
 
 let pop = null;
@@ -331,6 +344,10 @@ function start() {
   ghost.append(h('span', { class: 'dg-hint' }));
   document.body.append(ghost);
   d.ghost = ghost;
+  if (d.kind === 'course') {
+    d.bin = h('div', { class: 'trash-bin', 'aria-hidden': 'true' }, ico('trash', { size: 34, width: 3.6 }), h('span', {}, 'Delete'));
+    document.body.append(d.bin);
+  }
   d.el.classList.add('drag-src');
   document.documentElement.classList.add('is-dragging');
   A.haptic();
@@ -346,8 +363,15 @@ function follow() {
   if (!sameTarget(t, d.target)) { showTarget(t); d.target = t; }
 }
 
-/** Where a drop at (x, y) would land: { row, term, index, ok, why } or null (outside every term). */
+function overBin(x, y) {
+  if (!d.bin) return false;
+  const r = d.bin.getBoundingClientRect(), pad = 8;
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+}
+
+/** Where a drop at (x, y) would land: { row, term, index, ok, why }, { trash } or null (outside every term). */
 function targetAt(x, y) {
+  if (overBin(x, y)) return { trash: true, ok: true };
   const under = document.elementFromPoint(x, y);
   const row = under && under.closest('.plan-board .term-row');
   if (!row) return null;
@@ -373,7 +397,7 @@ function targetAt(x, y) {
   return { row, term, index, ok, why, chips };
 }
 
-const sameTarget = (a, b) => (!a && !b) || (a && b && a.row === b.row && a.index === b.index && a.ok === b.ok);
+const sameTarget = (a, b) => (!a && !b) || (a && b && a.trash === b.trash && a.row === b.row && a.index === b.index && a.ok === b.ok);
 
 function showTarget(t) {
   document.querySelectorAll('.term-row.drop, .term-row.nope').forEach((r) => r.classList.remove('drop', 'nope'));
@@ -381,7 +405,8 @@ function showTarget(t) {
   const g = d.ghost;
   const hint = g.querySelector('.dg-hint');
   g.classList.toggle('nope', !t || !t.ok);
-  if (!t) { hint.textContent = ''; return; }
+  if (d.bin) d.bin.classList.toggle('over', !!(t && t.trash));
+  if (!t || t.trash) { hint.textContent = ''; return; }
   t.row.classList.add(t.ok ? 'drop' : 'nope');
   hint.textContent = t.ok ? '' : t.why;
   if (!t.ok) return;
@@ -397,7 +422,7 @@ function scrollLoop() {
   let v = 0;
   if (d.y < edge) v = -Math.ceil((edge - d.y) / 5);
   else if (d.y > bottom) v = Math.ceil((d.y - bottom) / 5);
-  if (v) { window.scrollBy(0, v); follow(); }
+  if (v && !overBin(d.x, d.y)) { window.scrollBy(0, v); follow(); }
   requestAnimationFrame(scrollLoop);
 }
 
@@ -409,6 +434,7 @@ function cleanup() {
   document.querySelectorAll('.drag-src').forEach((x) => x.classList.remove('drag-src'));
   document.documentElement.classList.remove('is-dragging');
   if (d.ghost) d.ghost.remove();
+  if (d.bin) d.bin.remove();
   d = null;
 }
 
@@ -433,6 +459,13 @@ function drop() {
   const ctx = ctxRef;
   if (t && !t.ok) { SFX.play('oops'); abort(true); return; }
   if (!t) { abort(true); return; } // outside every term: nothing changes, the chip goes home
+  if (t.trash) {
+    const p = A.center(d.bin), color = d.el.style.getPropertyValue('--c');
+    cleanup();
+    A.burst(p.x, p.y, { count: 8, spread: 0.6, color, kinds: ['sparkle'] });
+    trashCourse(ctx, key);
+    return;
+  }
   cleanup();
   if (kind === 'course') moveCourse(ctx, key, t.term, t.index);
   else addCourse(ctx, code, t.term, t.index, { credits });
