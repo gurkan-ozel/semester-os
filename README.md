@@ -77,6 +77,7 @@ Semester OS lives in the existing Firebase project **ders-zamani** (`ders-zamani
 
 ## Notes
 - A day ends at 04:00 by default (Settings). Weeks are Monday–Sunday.
-- Re-import courses.csv after changing courses or grades in Course Planner. It updates and never deletes.
+- Re-import courses.csv after changing courses or grades in Course Planner. It updates and never deletes,
+  except in the mode *Replace future terms*, which makes every term after the current one match the file (preview + Undo).
 - iOS: open the app from the home-screen icon. Web apps can't run in the background, so insights
   are worked out each time you open the app.

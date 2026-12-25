@@ -4,9 +4,10 @@ import { h, ico, sheet, field, select, toast, pickFile, download, closeSheet } f
 import { parseCoursesCsv, ImportError } from '../import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain } from '../import/backups.js';
 import { mergeCourses, courseLabel, poolDocs } from '../model/courses.js';
-import { TERM_IDS, termName, termRange } from '../terms.js';
+import { TERM_IDS, termName, termRange, displayCode } from '../terms.js';
 import { formatShort } from '../date.js';
 import { exportAll } from '../store.js';
+import { planReplace, undoPlan, applyUndo, PlanError } from '../model/plan-actions.js';
 import { coursesCsv } from '../export-csv.js';
 import { formatDuration } from '../time.js';
 import { sessionMs, fillReview } from '../model/sessions.js';
@@ -108,6 +109,43 @@ function showError(e) {
   if (!(e instanceof ImportError)) console.error(e);
 }
 
+/** Import mode "Replace future terms": shows what changes, then does it in one go, with Undo. */
+function futureImport(ctx, parsed, close) {
+  const st = ctx.store.state;
+  let r;
+  try { r = planReplace(st, parsed.courses); } catch (e) { if (e instanceof PlanError) return [h('p', { class: 'hint' }, e.message)]; throw e; }
+  const pools = poolDocs(parsed.pools, st.pools, Date.now(), { mode: 'fill' });
+  const where = (code, term) => `${displayCode(code)} (${term})`;
+  const line = (label, list) => (list.length ? h('li', {}, h('b', {}, `${label} ${list.length}: `), list.join(', ')) : null);
+  const deadlines = r.remove.deadlines.length;
+  return [
+    h('p', { class: 'hint' }, `Every term after ${termName(st.settings.currentTerm)} becomes what the file says. Past terms, this term, grades and your pools stay as they are.`),
+    h('ul', { class: 'summary-list' },
+      line('Adds', r.added.map((c) => where(c.code, c.term))),
+      line('Moves', r.moved.map((m) => `${where(m.course.code, m.course.term)} → ${m.term}`)),
+      line('Deletes', r.removed.map((c) => where(c.code, c.term))),
+      deadlines ? h('li', {}, `${deadlines} deadline${deadlines === 1 ? '' : 's'} of the deleted courses go too`) : null,
+      line('New pools', pools.map((p) => p.title)),
+      parsed.warnings.map((w) => h('li', {}, w))),
+    h('div', { class: 'actions' },
+      h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
+        // worked out again from the latest data, in case another device changed something meanwhile
+        let now;
+        try { now = planReplace(ctx.store.state, parsed.courses); } catch (e) { if (e instanceof PlanError) { toast(e.message); return; } throw e; }
+        const u = undoPlan(ctx.store.state, now.ids);
+        close();
+        await applyUndo(ctx.store, now); // same shape: put, remove, settings
+        if (pools.length) await ctx.store.putMany('pools', pools);
+        toast('Future terms replaced.', { ms: 20000, action: { label: 'Undo', run: async () => {
+          await applyUndo(ctx.store, u);
+          for (const p of pools) await ctx.store.remove('pools', p.id);
+          toast('Undone.');
+        } } });
+      } }, 'Replace future terms'),
+      h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel')),
+  ];
+}
+
 async function importCourses(ctx) {
   const f = await pickFile('.csv,text/csv');
   if (!f) return;
@@ -119,13 +157,15 @@ async function importCourses(ctx) {
   let mode = st.courses.size ? 'fill' : 'csv';
   sheet('Import courses.csv', (close) => {
     const body = h('div', {});
+    const modes = () => h('div', { class: 'segmented' },
+      [['fill', 'Keep my changes'], ['csv', 'Use the file'], ['future', 'Replace future terms']].map(([id, label]) => h('button', {
+        type: 'button', 'aria-pressed': String(mode === id), onclick: () => { mode = id; draw(); } }, label)));
     const draw = () => {
+      if (mode === 'future') { body.replaceChildren(modes(), ...futureImport(ctx, parsed, close)); return; }
       const merge = mergeCourses(st.courses, parsed.courses, Date.now(), { mode });
       const pools = poolDocs(parsed.pools, st.pools, Date.now(), { mode });
       body.replaceChildren(...[
-        st.courses.size ? h('div', { class: 'segmented two' },
-          h('button', { type: 'button', 'aria-pressed': String(mode === 'fill'), onclick: () => { mode = 'fill'; draw(); } }, 'Keep my Planner changes'),
-          h('button', { type: 'button', 'aria-pressed': String(mode === 'csv'), onclick: () => { mode = 'csv'; draw(); } }, 'Use the CSV’s values')) : null,
+        st.courses.size ? modes() : null,
         st.courses.size ? h('p', { class: 'hint' }, mode === 'fill'
           ? 'Adds new courses and fills only empty fields. Grades, credits and pools you changed here stay. (A course you deleted or moved here may come back from the file.)'
           : 'The file wins: credits, grades and flags follow courses.csv and its pools replace yours. Nothing is deleted.') : null,

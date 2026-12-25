@@ -3,8 +3,8 @@
 // points at the old id (sessions, deadlines, chain rules, retakes, Ders Zamanı links, the running
 // timer) is re-pointed in the same step.
 
-import { courseKey, normCode, isTerm, termName, displayCode } from '../terms.js';
-import { PALETTE } from './courses.js';
+import { courseKey, normCode, isTerm, termName, displayCode, TERM_IDS } from '../terms.js';
+import { PALETTE, mergeCourses } from './courses.js';
 import { MAX_PER_TERM } from './plan.js';
 
 export class PlanError extends Error {}
@@ -128,4 +128,59 @@ export function moveIds(m) {
     sessions: m.sessions.map((s) => s.id), deadlines: m.deadlines.map((d) => d.id), habits: m.habits.map((h) => h.id),
     settings: Object.keys(m.settings),
   };
+}
+
+// ---------- replace the future with a file (1.9) ----------
+
+/**
+ * Makes every term after the current one match `imported` (courses.csv rows); past and current
+ * terms are never touched. A course the file has in another future term moves with everything
+ * linked to it; one the file doesn't have leaves with its deadlines (study sessions stay).
+ * Returns { put, remove, settings, added, moved, removed, updated, ids } without writing anything.
+ */
+export function planReplace(state, imported, now = Date.now()) {
+  const future = new Set(TERM_IDS.slice(TERM_IDS.indexOf(state.settings.currentTerm) + 1));
+  const want = new Map(imported.filter((c) => future.has(c.term)).map((c) => [courseKey(c.code, c.term), c]));
+  if (!want.size) throw new PlanError('The file has no courses after your current term.');
+  const own = state.ownSessions || state.sessions;
+  const w = { ...state, courses: new Map(state.courses), ownSessions: new Map(own), deadlines: new Map(state.deadlines), habits: new Map(state.habits) };
+  const settings = {};
+  const removed = [], moved = [];
+  const missing = [...want.values()].filter((c) => !state.courses.has(courseKey(c.code, c.term)));
+  const moves = [];
+  for (const c of state.courses.values()) {
+    if (!future.has(c.term) || want.has(c.key)) continue;
+    const i = missing.findIndex((x) => normCode(x.code) === c.code);
+    if (i >= 0) { moves.push([c, missing.splice(i, 1)[0].term]); continue; }
+    removed.push(c);
+    w.courses.delete(c.key);
+    for (const x of deleteImpact(state, c.key).deadlines) w.deadlines.delete(x.id);
+  }
+  for (const [c, term] of moves) {
+    const m = planMove(w, c.key, term, now);
+    w.courses.delete(c.key);
+    for (const x of [m.course, ...m.courses]) w.courses.set(x.key, x);
+    for (const x of m.sessions) w.ownSessions.set(x.id, x);
+    for (const x of m.deadlines) w.deadlines.set(x.id, x);
+    for (const x of m.habits) w.habits.set(x.id, x);
+    Object.assign(settings, m.settings);
+    w.settings = { ...w.settings, ...m.settings };
+    moved.push({ course: c, term });
+  }
+  const merge = mergeCourses(w.courses, [...want.values()], now);
+  for (const c of merge.writes) w.courses.set(c.key, c);
+  const next = {}; // the file's order inside each term
+  for (const key of want.keys()) {
+    const c = w.courses.get(key);
+    const order = next[c.term] = (next[c.term] ?? -1) + 1;
+    if (c.order !== order) w.courses.set(key, { ...c, order, updatedAt: now });
+  }
+  const put = {}, remove = {}, ids = { settings: Object.keys(settings) };
+  for (const col of ['courses', 'sessions', 'deadlines', 'habits']) {
+    const a = col === 'sessions' ? own : state[col], b = col === 'sessions' ? w.ownSessions : w[col];
+    put[col] = [...b].filter(([k, v]) => a.get(k) !== v).map(([, v]) => v);
+    remove[col] = [...a.keys()].filter((k) => !b.has(k));
+    ids[col] = [...put[col].map((x) => x.key || x.id), ...remove[col]];
+  }
+  return { put, remove, settings, ids, added: missing, moved, removed, updated: merge.updated };
 }

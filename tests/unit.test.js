@@ -13,7 +13,7 @@ import { compute } from '../js/streak.js';
 import * as I from '../js/insights.js';
 import { dayKey } from '../js/date.js';
 import * as P from '../js/model/plan.js';
-import { newCourse, planMove, PlanError, termList, placeAt, undoPlan, moveIds } from '../js/model/plan-actions.js';
+import { newCourse, planMove, PlanError, termList, placeAt, undoPlan, moveIds, planReplace } from '../js/model/plan-actions.js';
 import { dayStatus, shouldCelebrate, habitSettled } from '../js/model/day.js';
 import { skyAt, SKY, createRainScene } from '../js/scene-rain.js';
 
@@ -524,6 +524,23 @@ test('renaming a course re-points everything, even in a full term', () => {
   eq([m.course.key, m.course.code, m.removeKey, m.sessions[0].courseKey], ['ECON312@SO1', 'ECON312', 'C0@SO1', 'ECON312@SO1']);
   eq(planMove(st, 'C0@SO1', 'SO1', 1, 'C0'), null);
   throws(() => planMove(st, 'C0@SO1', 'SO1', 1, 'C1'), 'duplicate');
+});
+
+test('replace future terms: adds, moves with links, deletes; past and current stay', () => {
+  const mk = (code, term, x = {}) => [`${code}@${term}`, { key: `${code}@${term}`, code, term, credits: 3, grade: '', ...x }];
+  const st = { courses: new Map([mk('A1', 'FR1', { grade: 'A' }), mk('M1', 'SO1'), mk('OLD', 'SO2'), mk('MOV', 'JR1', { notes: 'keep', instructor: 'X' }), mk('SAME', 'JR2')]),
+    ownSessions: new Map([['s', { id: 's', courseKey: 'MOV@JR1' }]]), habits: new Map(),
+    deadlines: new Map([['d1', { id: 'd1', courseKey: 'OLD@SO2' }], ['d2', { id: 'd2', courseKey: 'MOV@JR1' }]]), settings: { currentTerm: 'SO1' } };
+  const f = (code, term) => ({ code, term, credits: 3 });
+  const r = planReplace(st, [f('ZZ', 'SO1'), f('NEW', 'SO2'), f('MOV', 'SR1'), f('SAME', 'JR2')], 5);
+  eq([r.added.map((c) => c.code), r.moved.map((m) => m.term), r.removed.map((c) => c.code)], [['NEW'], ['SR1'], ['OLD']]);
+  eq(r.put.courses.map((c) => c.key).sort(), ['MOV@SR1', 'NEW@SO2', 'SAME@JR2']);
+  eq(r.remove.courses.sort(), ['MOV@JR1', 'OLD@SO2']);
+  const mov = r.put.courses.find((c) => c.code === 'MOV');
+  eq([mov.notes, mov.instructor], ['keep', 'X']);
+  eq([r.put.sessions[0].courseKey, r.put.deadlines[0].courseKey, r.remove.deadlines], ['MOV@SR1', 'MOV@SR1', ['d1']]);
+  eq(st.courses.size, 5, 'the state itself is untouched');
+  throws(() => planReplace(st, [f('ZZ', 'SO1')]), 'nothing for the future');
 });
 
 test('study shares: whole percentages that add up to 100', () => {
