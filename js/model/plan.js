@@ -2,7 +2,9 @@
 // needFor, letterFor, honorOf). Same rules, so both apps give the same numbers:
 // - Koç points: A+ and A = 4.0, A- 3.7 … F 0. P/S pass without GPA; U/W/I neither.
 // - A retake replaces the earlier attempt (retakeOf = "CODE@TERM" of the old one) once it has a grade.
-// - Transfer credits count as earned but never in GPA; includeInGpa=false keeps a course out of GPA.
+// - A withdrawn course (W) brings no credits, neither planned nor earned.
+// - Transfer credits never count in GPA. They are earned once their term is over (or they have a
+//   passing grade); until then they are only planned. includeInGpa=false keeps a course out of GPA.
 // - "Projected" uses the expected grade for ungraded courses of the current term only.
 
 import { TERM_IDS, termParts } from '../terms.js';
@@ -65,11 +67,12 @@ export function analyze(courses, settings, mode = 'actual', override = null) {
       count++;
       const k = +it.c.credits || 0;
       const rep = replaced.has(it.c.key);
-      if (!rep) pl += k;
+      const off = rep || it.g === 'W';
+      if (!off) { pl += k; if (it.c.transfer) transferCr += k; }
       if (it.g || it.c.transfer) graded++;
       if (counted(it)) { p += PTS[it.g] * k; cr += k; }
-      const passes = it.c.transfer || (it.g in PTS && it.g !== 'F') || PASS_OTHER.includes(it.g);
-      if (passes && !rep) { e += k; if (it.c.transfer) transferCr += k; }
+      const passes = (it.c.transfer && !it.g && si < curIdx) || (it.g in PTS && it.g !== 'F') || PASS_OTHER.includes(it.g);
+      if (passes && !off) e += k;
     }
     cp += p; cc += cr; earned += e; planned += pl;
     per[t] = { gpa: cr ? p / cr : null, cr, p, earned: e, planned: pl, cumPlanned: planned, cumEarned: earned, graded, count, cum: cc ? cp / cc : null };

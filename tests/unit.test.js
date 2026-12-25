@@ -526,6 +526,16 @@ test('renaming a course re-points everything, even in a full term', () => {
   throws(() => planMove(st, 'C0@SO1', 'SO1', 1, 'C1'), 'duplicate');
 });
 
+test('credits: W counts nowhere, future transfers are planned but not earned', () => {
+  const s = { currentTerm: 'SO1' };
+  const c = (key, term, x = {}) => ({ key, term, credits: 3, ...x });
+  const list = [c('a', 'FR1', { grade: 'A' }), c('old', 'FR2', { transfer: true }), c('w', 'SO1', { grade: 'W' }), c('p', 'SO1', { grade: 'P' }),
+    c('now', 'SO1', { transfer: true }), c('fut', 'JR1', { transfer: true }), c('done', 'JR1', { transfer: true, grade: 'P' }), c('x', 'JR2')];
+  const an = P.analyze(list, s);
+  eq([an.earned, an.planned, an.transferCr, an.per.SO1.planned, an.per.JR1.earned], [12, 21, 12, 6, 3]);
+  eq(P.analyze(list, { currentTerm: 'JR2' }).earned, 18, 'a finished term turns its transfers into earned credits');
+});
+
 test('study shares: whole percentages that add up to 100', () => {
   const m = new Map([['a', 1], ['b', 1], ['c', 1]]);
   const r = SE.shares(m, ['a', 'b', 'c', 'z']);
