@@ -91,7 +91,8 @@ export function parseCoursesCsv(text) {
       const credits = parseFloat(get(r, 'credits').replace(',', '.'));
       const pool = pools.get(title);
       if (!pool.courses.some((c) => normCode(c.code) === normCode(raw))) {
-        pool.courses.push({ code: raw.slice(0, 40), credits: Number.isFinite(credits) && credits >= 0 ? credits : 3 });
+        const name = get(r, 'name').slice(0, 80);
+        pool.courses.push({ code: raw.slice(0, 40), credits: Number.isFinite(credits) && credits >= 0 ? credits : 3, ...(name ? { name } : {}) });
       }
       continue;
     }
@@ -115,6 +116,7 @@ export function parseCoursesCsv(text) {
       transferFor: get(r, 'transfer_for').slice(0, 40),
       transferFrom: get(r, 'transfer_from').slice(0, 60),
       equivalents: get(r, 'equivalents').slice(0, 80),
+      name: get(r, 'name').slice(0, 80),
       retakeOf: at > 0 && isTerm(retake.slice(at + 1)) ? `${normCode(retake.slice(0, at))}@${retake.slice(at + 1)}` : '',
       includeInGpa: get(r, 'include_in_gpa').toLowerCase() !== 'no',
       notes: get(r, 'comments').split(' || ').map((x) => x.replace(/^\[[^\]]*\]\s*/, '').trim()).filter(Boolean).join('\n').slice(0, 1000),

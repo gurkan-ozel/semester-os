@@ -1,7 +1,7 @@
 // Plan board (1.4): Course Planner's year → term rows → course chips, in the Cozy Cartoon style.
 // Hold a chip (or drag it with a mouse) to move it to another term or reorder it inside a term;
 // dropping it outside every term changes nothing, except on the trash bin that shows while a course is
-// dragged. Pool chips can be dragged into a term; the pool keeps them, so they get no bin. Every change gets an Undo toast. Tap a grade bubble for a quick grade picker; tap
+// dragged. Pool chips can be dragged into a term; the pool keeps them, so they get no bin. Tap one to edit it. Every change gets an Undo toast. Tap a grade bubble for a quick grade picker; tap
 // a code for the full course sheet; the (+) at the end of a term adds a course inline.
 // Dragging uses pointer events (works with touch on iPhone, unlike HTML5 drag and drop).
 
@@ -9,14 +9,15 @@ import { h, ico, toast } from '../ui.js';
 import * as P from '../model/plan.js';
 import { newCourse, planMove, applyMove, PlanError, termList, placeAt, undoPlan, applyUndo, moveIds, deleteImpact } from '../model/plan-actions.js';
 import { termName, displayCode, normCode } from '../terms.js';
-import { equivCodes } from '../model/courses.js';
+import { equivCodes, poolOptions, poolLabel, poolTaken } from '../model/courses.js';
 import * as A from '../anim.js';
 import * as SFX from '../sfx.js';
-import { settingsOf, gradeCls, gradeReaction, courseSheet, termSheet, trendChart } from './planner.js';
+import { settingsOf, gradeCls, gradeReaction, courseSheet, termSheet, trendChart, poolSheet, poolCourseSheet, poolText, pickOptionSheet } from './planner.js';
 import { celebrate } from './common.js';
 
 const HOLD_MS = 320; // touch: hold this long to pick a chip up
 const SLOP = 9; // px a finger may wander during the hold (more = it's a scroll)
+let poolScroll = 0; // the pools panel keeps its scroll position when the page re-renders
 let addingTerm = null; // the term whose (+) is an open text field
 
 const courseList = (st) => [...st.courses.values()];
@@ -50,17 +51,17 @@ export function planBoard(ctx) {
     }
     board.append(card);
   }
-  const out = [trendChart(an, anP, s), board];
+  // wide screens: the pools sit in their own scrolling panel to the right; phones: below the board
   const pools = poolsTray(ctx, cs);
-  if (pools) out.push(pools);
-  out.push(h('p', { class: 'grad-note board-hint' }, 'Hold a course and drag it to another term or to a new spot in its term, or drop it on the bin to delete it. Tap a grade to change it; tap a code for details.'));
-  out.push(s.fifthYear
+  const wide = h('div', { class: 'plan-wide' }, trendChart(an, anP, s), board, pools ? h('div', { class: 'pools-rail' }, pools) : null);
+  wide.append(h('p', { class: 'grad-note board-hint' }, 'Hold a course and drag it to another term or to a new spot in its term, or drop it on the bin to delete it. Tap a grade to change it; tap a code for details, its name or to rename it. Tap a pool course to edit it.'));
+  wide.append(s.fifthYear
     ? h('button', { class: 'link-btn', type: 'button', onclick: () => {
       if (cs.some((c) => /^(FY|SUM-5)/.test(c.term))) { toast('Move or delete the fifth-year courses first.'); return; }
       ctx.store.patchSettings({ fifthYear: false });
     } }, 'Hide the fifth year')
     : h('button', { class: 'ghost-btn', type: 'button', onclick: () => ctx.store.patchSettings({ fifthYear: true }) }, '+ Add a fifth year'));
-  return out;
+  return [wide];
 }
 
 /** "Freshman fall" → "Fall" (the year card already says Freshman). */
@@ -98,9 +99,12 @@ function chip(ctx, c, an) {
   const pencil = !c.grade && c.expected && !c.transfer;
   return h('div', { class: `pchip${off ? ' off' : ''}`, 'data-key': c.key, style: { '--c': c.color } },
     h('button', { type: 'button', class: 'pc-main', onclick: () => courseSheet(ctx, c.key), 'aria-label': `${displayCode(c.code)}, ${c.credits} credits: open` },
-      h('span', { class: 'pc-code' }, displayCode(c.code), c.equivalents && c.equivalents.trim() ? h('span', { class: 'pc-eq' }, `≡ ${c.equivalents.trim()}`) : null),
-      h('span', { class: 'pc-cr' }, String(c.credits)),
-      c.retakeOf ? h('span', { class: 'pc-tag' }, 'R') : null),
+      h('span', { class: 'pc-text' },
+        h('span', { class: 'pc-line' },
+          h('span', { class: 'pc-code' }, displayCode(c.code), c.equivalents && c.equivalents.trim() ? h('span', { class: 'pc-eq' }, `≡ ${c.equivalents.trim()}`) : null),
+          h('span', { class: 'pc-cr' }, String(c.credits)),
+          c.retakeOf ? h('span', { class: 'pc-tag' }, 'R') : null),
+        c.name ? h('span', { class: 'pc-name', title: c.name }, c.name) : null)),
     h('button', { type: 'button', class: `pc-grade ${gradeCls(gr)}${pencil ? ' pencil' : ''}${gr ? '' : ' empty'}`,
       'aria-label': gr ? `${displayCode(c.code)} grade ${gr}: change` : `Set a grade for ${displayCode(c.code)}`,
       onclick: (e) => gradePicker(ctx, c.key, e.currentTarget) }, gr || ico('plus', { size: 14, width: 5 })));
@@ -135,15 +139,23 @@ function poolsTray(ctx, cs) {
   const pools = [...st.pools.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.title.localeCompare(b.title));
   if (!pools.length) return null;
   const taken = new Set(cs.flatMap((c) => [normCode(c.code), ...equivCodes(c)]));
-  return h('section', { class: 'year-card pools-tray' },
-    h('div', { class: 'yc-head' }, h('span', { class: 'yc-tag pool' }, 'Pools'), h('h3', {}, 'Drag into a term')),
-    pools.map((p) => h('div', { class: 'pt-pool' },
-      h('div', { class: 'pt-title' }, p.title),
-      h('div', { class: 'tr-chips' }, p.courses.length ? p.courses.map((pc) => {
-        const has = taken.has(normCode(pc.code));
-        return h('div', { class: `pool-chip${has ? ' has' : ''}`, 'data-code': pc.code, 'data-credits': String(pc.credits || 3) },
-          has ? ico('check', { size: 13, width: 5 }) : null, displayCode(normCode(pc.code)), h('span', { class: 'pc-cr' }, String(pc.credits || 3)));
-      }) : h('span', { class: 'empty' }, 'No courses yet.')))));
+  const list = h('div', { class: 'pt-list' }, pools.map((p) => h('div', { class: 'pt-pool' },
+    h('div', { class: 'pt-head' }, h('span', { class: 'pt-title' }, p.title),
+      h('button', { type: 'button', class: 'pt-edit', 'aria-label': `Edit the pool ${p.title}`, onclick: () => poolSheet(ctx, p) }, ico('pencil', { size: 16, width: 4 }))),
+    h('div', { class: 'tr-chips' },
+      p.courses.map((pc) => {
+        const has = poolTaken(pc.code, taken);
+        return h('button', { type: 'button', class: `pool-chip${has ? ' has' : ''}`, 'data-code': pc.code, 'data-credits': String(pc.credits ?? 3), 'data-name': pc.name || null,
+          'aria-label': `${poolLabel(pc.code)}${pc.name ? `, ${pc.name}` : ''}: edit`, onclick: () => poolCourseSheet(ctx, p.id, pc.code) },
+        has ? ico('check', { size: 13, width: 5 }) : null, poolText(pc), h('span', { class: 'pc-cr' }, String(pc.credits ?? 3)));
+      }),
+      h('button', { type: 'button', class: 'pc-add', 'aria-label': `Add a course to ${p.title}`, onclick: () => poolCourseSheet(ctx, p.id) }, ico('plus', { size: 16, width: 4.5 }))))),
+  h('button', { type: 'button', class: 'link-btn', onclick: () => poolSheet(ctx) }, '+ New pool'));
+  list.addEventListener('scroll', () => { poolScroll = list.scrollTop; }, { passive: true });
+  const keep = poolScroll;
+  ctx.afterRender(() => { list.scrollTop = keep; });
+  return h('section', { class: 'year-card pools-tray', 'aria-label': 'Course pools' },
+    h('div', { class: 'yc-head' }, h('span', { class: 'yc-tag pool' }, 'Pools'), h('h3', {}, 'Drag into a term')), list);
 }
 
 // ---------- actions (each with Undo) ----------
@@ -305,7 +317,7 @@ function onDown(e) {
   if (e.button !== 0 || d) return;
   const el = e.target.closest('.plan-board .pchip, .pools-tray .pool-chip');
   if (!el || e.target.closest('.grade-pop, input')) return;
-  d = { el, kind: el.classList.contains('pool-chip') ? 'pool' : 'course', key: el.dataset.key, code: el.dataset.code, credits: Number(el.dataset.credits) || 3,
+  d = { el, kind: el.classList.contains('pool-chip') ? 'pool' : 'course', key: el.dataset.key, code: el.dataset.code, credits: Number(el.dataset.credits ?? 3), name: el.dataset.name || '',
     x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType !== 'mouse', started: false };
   if (d.touch) d.timer = setTimeout(() => { if (d && !d.started) start(); }, HOLD_MS);
 }
@@ -392,7 +404,7 @@ function targetAt(x, y) {
       if (list.length >= P.MAX_PER_TERM) { ok = false; why = 'Term is full'; }
       else if (list.some((x) => x.code === c.code)) { ok = false; why = 'Already there'; }
     }
-  } else if (list.some((x) => x.code === normCode(d.code))) { ok = false; why = 'Already there'; }
+  } else if ((poolOptions(d.code).length ? poolOptions(d.code) : [normCode(d.code)]).every((o) => list.some((x) => x.code === o))) { ok = false; why = 'Already there'; }
   else if (list.length >= P.MAX_PER_TERM) { ok = false; why = 'Term is full'; }
   return { row, term, index, ok, why, chips };
 }
@@ -422,7 +434,12 @@ function scrollLoop() {
   let v = 0;
   if (d.y < edge) v = -Math.ceil((edge - d.y) / 5);
   else if (d.y > bottom) v = Math.ceil((d.y - bottom) / 5);
-  if (v && !overBin(d.x, d.y)) { window.scrollBy(0, v); follow(); }
+  const rail = document.querySelector('.pools-rail');
+  const r = rail && getComputedStyle(rail).position === 'absolute' ? rail.getBoundingClientRect() : null;
+  if (v && !overBin(d.x, d.y) && !(r && d.x >= r.left)) { // over the side panel the board stays put
+    window.scrollBy(0, v);
+    follow();
+  }
   requestAnimationFrame(scrollLoop);
 }
 
@@ -455,7 +472,7 @@ function abort(animate) {
 
 function drop() {
   const t = d.target !== undefined ? d.target : targetAt(d.x, d.y);
-  const { kind, key, code, credits } = d;
+  const { kind, key, code, credits, name } = d;
   const ctx = ctxRef;
   if (t && !t.ok) { SFX.play('oops'); abort(true); return; }
   if (!t) { abort(true); return; } // outside every term: nothing changes, the chip goes home
@@ -468,5 +485,9 @@ function drop() {
   }
   cleanup();
   if (kind === 'course') moveCourse(ctx, key, t.term, t.index);
-  else addCourse(ctx, code, t.term, t.index, { credits });
+  else {
+    const opts = poolOptions(code);
+    const add = (c) => addCourse(ctx, c, t.term, t.index, { credits, name });
+    if (opts.length > 1) pickOptionSheet(poolLabel(code), opts, add); else add(code);
+  }
 }

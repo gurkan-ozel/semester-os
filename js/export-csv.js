@@ -1,4 +1,5 @@
-// Writes the plan as Course Planner's courses.csv: same columns, UTF-8 BOM, CRLF lines.
+// Writes the plan as Course Planner's courses.csv: same columns plus `name`
+// (Course Planner ignores it), UTF-8 BOM, CRLF lines.
 // The other direction is js/import/csv.js. Course Planner's term comments have no place in
 // Semester OS, so they can't be written here.
 
@@ -6,7 +7,7 @@ import { TERM_IDS, displayCode, splitKey } from './terms.js';
 import { termList } from './model/plan-actions.js';
 
 export const CSV_COLS = ['type', 'where', 'code', 'credits', 'grade', 'expected', 'instructor', 'transfer', 'transfer_for',
-  'transfer_from', 'retake_of', 'include_in_gpa', 'comments', 'id', 'equivalents'];
+  'transfer_from', 'retake_of', 'include_in_gpa', 'comments', 'id', 'equivalents', 'name'];
 
 function cell(v) {
   const s = v == null ? '' : String(v);
@@ -40,7 +41,7 @@ export function coursesCsv({ courses, pools, settings }, now = Date.now()) {
         type: 'course', where: term, code: displayCode(c.code), credits: c.credits, grade: c.grade, expected: c.expected,
         instructor: c.instructor, transfer: c.transfer ? 'yes' : '', transfer_for: c.transferFor, transfer_from: c.transferFrom,
         retake_of: retakeRef(c.retakeOf), include_in_gpa: c.includeInGpa === false ? 'no' : 'yes',
-        comments: comments(c.notes, c.updatedAt || now), equivalents: c.equivalents,
+        comments: comments(c.notes, c.updatedAt || now), equivalents: c.equivalents, name: c.name,
       });
     }
   }
@@ -48,7 +49,7 @@ export function coursesCsv({ courses, pools, settings }, now = Date.now()) {
   for (const p of list) {
     const where = `pool:${p.title}`;
     add({ type: 'pool', where });
-    for (const c of p.courses) add({ type: 'course', where, code: c.code, credits: c.credits, include_in_gpa: 'yes' });
+    for (const c of p.courses) add({ type: 'course', where, code: c.code, credits: c.credits, include_in_gpa: 'yes', name: c.name });
   }
   return `\uFEFF${[CSV_COLS.join(','), ...rows].join('\r\n')}\r\n`;
 }

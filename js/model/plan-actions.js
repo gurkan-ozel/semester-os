@@ -19,22 +19,25 @@ export function newCourse(state, rawCode, term, extra = {}, now = Date.now()) {
   const inTerm = [...state.courses.values()].filter((c) => c.term === term).length;
   if (inTerm >= MAX_PER_TERM) throw new PlanError(`A term holds at most ${MAX_PER_TERM} courses.`);
   return {
-    key, code, term, credits: 3, grade: '', expected: '', instructor: '', transfer: false, transferFor: '', equivalents: '',
+    key, code, term, name: '', credits: 3, grade: '', expected: '', instructor: '', transfer: false, transferFor: '', equivalents: '',
     transferFrom: '', retakeOf: '', includeInGpa: true, notes: '',
     color: PALETTE[state.courses.size % PALETTE.length], createdAt: now, updatedAt: now, ...extra,
   };
 }
 
 /**
- * Everything to write when course `key` moves to `term`:
+ * Everything to write when course `key` moves to `term` and/or gets a new `code`:
  * { course, removeKey, sessions[], deadlines[], habits[], courses[] (retake refs), settings{} }
  */
-export function planMove(state, key, term, now = Date.now()) {
+export function planMove(state, key, term, now = Date.now(), code = null) {
   const c = state.courses.get(key);
   if (!c) throw new PlanError('Course not found.');
-  if (c.term === term) return null;
-  const moved = newCourse(state, c.code, term, {}, now);
-  const course = { ...c, key: moved.key, term, updatedAt: now };
+  const next = normCode(code == null ? c.code : code);
+  if (c.term === term && next === c.code) return null;
+  const others = new Map(state.courses);
+  others.delete(key); // it doesn't count against its own term's limit
+  const moved = newCourse({ ...state, courses: others }, next, term, {}, now);
+  const course = { ...c, key: moved.key, code: moved.code, term, updatedAt: now };
   const to = moved.key;
   const re = (x) => (x === key ? to : x);
   const own = state.ownSessions || state.sessions;

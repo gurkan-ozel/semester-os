@@ -3,7 +3,7 @@
 import * as T from '../js/terms.js';
 import { parseCSV, parseCoursesCsv } from '../js/import/csv.js';
 import { parseDersZamani, resolveDersZamani, parseXChain, matchCourse } from '../js/import/backups.js';
-import { mergeCourses, termCourses, courseLabel, shiftGrade, equivCodes } from '../js/model/courses.js';
+import { mergeCourses, termCourses, courseLabel, shiftGrade, equivCodes, poolOptions, poolLabel, poolTaken, poolLine, parsePoolLine, poolDocs } from '../js/model/courses.js';
 import * as SE from '../js/model/sessions.js';
 import { coursesCsv } from '../js/export-csv.js';
 const { cleanReview, fillReview } = SE;
@@ -498,6 +498,32 @@ test('equivalent classes: parsed codes, CSV import, and re-import fills them', (
   const old = new Map([['BUMA1@SO2', { key: 'BUMA1@SO2', code: 'BUMA1', term: 'SO2', credits: 3, equivalents: '', color: '#fff' }]]);
   const r = mergeCourses(old, parsed.courses, 1, { mode: 'fill' });
   eq(r.writes[0].equivalents, 'MFIN 202');
+});
+
+test('pool entries: alternatives, labels, ticks, lines', () => {
+  eq(poolOptions('ECON 312/314'), ['ECON312', 'ECON314']);
+  eq(poolOptions('MGIS 301/410 OR QMBU420'), ['MGIS301', 'MGIS410', 'QMBU420']);
+  eq(poolOptions('MFIN-ECON 403'), ['MFIN-ECON403']);
+  eq([poolLabel('MFIN202'), poolLabel('ECON 312/314')], ['MFIN 202', 'ECON 312/314']);
+  eq([poolTaken('ECON 312/314', new Set(['ECON314'])), poolTaken('ECON 312/314', new Set(['ECON311']))], [true, false]);
+  eq(parsePoolLine(poolLine({ code: 'MATH 205', name: 'Algebra | I' })), { code: 'MATH 205', name: 'Algebra | I' });
+});
+test('course names: CSV round trip, and a file without names keeps them', () => {
+  const c = { ...newCourse({ courses: new Map() }, 'ECON 499', 'SR1', { name: 'Capstone, Econ' }) };
+  const pools = new Map([['p', { id: 'p', title: 'Minor', courses: [{ code: 'MATH 205', credits: 3, name: 'Algebra' }] }]]);
+  const back = parseCoursesCsv(coursesCsv({ courses: new Map([[c.key, c]]), pools, settings: { currentTerm: 'SO1' } }, NOW));
+  eq([back.courses[0].name, back.pools[0].courses[0].name], ['Capstone, Econ', 'Algebra']);
+  eq(mergeCourses(new Map([[c.key, c]]), [{ ...back.courses[0], name: '' }], 1).writes, []);
+  const old = new Map([['pool-minor', { id: 'pool-minor', title: 'Minor', courses: [{ code: 'MATH205', credits: 3, name: 'Algebra' }] }]]);
+  eq(poolDocs([{ title: 'Minor', courses: [{ code: 'MATH 205', credits: 3 }] }], old, 1)[0].courses[0].name, 'Algebra');
+});
+test('renaming a course re-points everything, even in a full term', () => {
+  const courses = new Map(Array.from({ length: P.MAX_PER_TERM }, (_, i) => [`C${i}@SO1`, { key: `C${i}@SO1`, code: `C${i}`, term: 'SO1', credits: 3 }]));
+  const st = { courses, ownSessions: new Map([['s', { id: 's', courseKey: 'C0@SO1' }]]), deadlines: new Map(), habits: new Map(), settings: {} };
+  const m = planMove(st, 'C0@SO1', 'SO1', 1, 'econ 312');
+  eq([m.course.key, m.course.code, m.removeKey, m.sessions[0].courseKey], ['ECON312@SO1', 'ECON312', 'C0@SO1', 'ECON312@SO1']);
+  eq(planMove(st, 'C0@SO1', 'SO1', 1, 'C0'), null);
+  throws(() => planMove(st, 'C0@SO1', 'SO1', 1, 'C1'), 'duplicate');
 });
 
 test('study shares: whole percentages that add up to 100', () => {

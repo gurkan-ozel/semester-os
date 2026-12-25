@@ -1006,3 +1006,26 @@ html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user
 .score-tag { display: block; width: fit-content; margin: 4px 0 0 auto; padding: 0 7px; border: 2px solid var(--ink); border-radius: 999px; background: var(--sun); font-size: 12px; }
 .row .r-note { font-size: 13px; font-weight: 700; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .session-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- 1.8: course names on chips, editable pools in a side panel ---------- */
+.pc-text { display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.15; text-align: left; }
+.pc-line { display: inline-flex; align-items: baseline; gap: 5px; }
+.pc-name { font-size: 11px; font-weight: 700; color: var(--muted); max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.pools-tray .pt-head .pt-title { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pt-edit { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.pt-edit:hover { background: var(--bg); color: var(--ink); }
+.pools-tray .pool-chip { text-align: left; max-width: 100%; }
+@media (min-width: 1100px) {
+  .plan-wide { position: relative; }
+  .pools-rail { position: absolute; left: calc(100% + 20px); top: 0; bottom: 0; width: 300px; }
+  .pools-rail .pools-tray { position: sticky; top: 14px; margin: 0; display: flex; flex-direction: column;
+    max-height: calc(100vh - var(--tabbar-h) - env(safe-area-inset-bottom) - 34px); }
+  .pools-rail .yc-head h3 { font-size: 18px; }
+  .pools-rail .pt-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-right: -8px; padding-right: 8px; }
+}
+/* no room for the panel beside a centred page: move the page left, and the bin over the panel */
+@media (min-width: 1100px) and (max-width: 1399px) {
+  .app:has(.pools-rail) { margin-left: max(0px, calc((100vw - 1080px) / 2)); }
+  html:has(.pools-rail) .trash-bin { left: auto; top: auto; right: 80px; bottom: calc(var(--tabbar-h) + 30px); height: 150px; }
+}

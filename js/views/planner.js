@@ -6,8 +6,8 @@
 import { h, ico, sheet, field, errorBox, toast, select, parts, confirmSheet } from '../ui.js';
 import { svg } from '../icons.js';
 import * as P from '../model/plan.js';
-import { newCourse, planMove, applyMove, deleteImpact, PlanError } from '../model/plan-actions.js';
-import { courseLabel, PALETTE, equivCodes } from '../model/courses.js';
+import { newCourse, planMove, applyMove, deleteImpact, undoPlan, moveIds, applyUndo, PlanError } from '../model/plan-actions.js';
+import { courseLabel, PALETTE, equivCodes, poolOptions, poolLabel, poolTaken, poolLine, parsePoolLine } from '../model/courses.js';
 import { fairShare, calibration, correctedExpected } from '../insights.js';
 import * as SE from '../model/sessions.js';
 import { termRange, termName, displayCode, normCode } from '../terms.js';
@@ -308,30 +308,87 @@ function poolsView(ctx) {
   const st = ctx.store.state;
   const pools = [...st.pools.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.title.localeCompare(b.title));
   const taken = new Set(courseList(st).flatMap((c) => [normCode(c.code), ...equivCodes(c)]));
-  const out = [h('p', { class: 'small muted' }, 'Requirement lists (major, minor, electives). Tap a course to place it in a term; a tick means it is already in your plan.')];
+  const out = [h('p', { class: 'small muted' }, 'Requirement lists (major, minor, electives). Tap a course to edit it or place it in a term; a tick means it is already in your plan.')];
   for (const p of pools) {
     out.push(h('div', { class: 'card pool-card' },
       h('div', { class: 'row-between' }, h('b', {}, p.title), h('button', { class: 'mini-btn', type: 'button', onclick: () => poolSheet(ctx, p) }, 'Edit')),
       h('div', { class: 'pool-chips' }, p.courses.length ? p.courses.map((pc) => {
-        const has = taken.has(normCode(pc.code));
-        return h('button', { class: `chip pool-chip${has ? ' has' : ''}`, type: 'button', onclick: () => placeFromPool(ctx, pc) }, has ? ico('check', { size: 14, width: 5 }) : null, pc.code);
+        const has = poolTaken(pc.code, taken);
+        return h('button', { class: `chip pool-chip${has ? ' has' : ''}`, type: 'button', onclick: () => poolCourseSheet(ctx, p.id, pc.code) }, has ? ico('check', { size: 14, width: 5 }) : null, poolText(pc));
       }) : h('span', { class: 'empty' }, 'No courses yet.'))));
   }
   out.push(h('button', { class: 'add-btn', type: 'button', onclick: () => poolSheet(ctx) }, h('span', { class: 'add-plus' }, '+'), 'New pool'));
   return out;
 }
 
+/** Code with its name under it (pool chips here and on the Plan board). */
+export function poolText(pc) {
+  return h('span', { class: 'pc-text' }, h('span', { class: 'pc-code' }, poolLabel(pc.code)), pc.name ? h('span', { class: 'pc-name', title: pc.name }, pc.name) : null);
+}
+
+/** One pool course: edit its code, name, credits and pool, remove it, or place it in a term. No `code` = a new one. */
+export function poolCourseSheet(ctx, poolId, code0 = null) {
+  const pool0 = ctx.store.state.pools.get(poolId);
+  const old = pool0 && code0 != null ? pool0.courses.find((c) => c.code === code0) : null;
+  if (!pool0 || (code0 != null && !old)) return;
+  sheet(old ? poolLabel(old.code) : `Add to ${pool0.title}`, (close) => {
+    const err = errorBox();
+    const code = h('input', { class: 'input', type: 'text', maxlength: '40', value: old ? old.code : '', placeholder: 'ECON 312 or ECON 312/314', autocapitalize: 'characters' });
+    const name = h('input', { class: 'input', type: 'text', maxlength: '80', value: (old && old.name) || '', placeholder: 'e.g. Behavioral Economics' });
+    const credits = h('input', { class: 'input', type: 'number', min: '0', max: '20', step: '0.5', value: String(old ? old.credits ?? 3 : 3) });
+    const pools = [...ctx.store.state.pools.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.title.localeCompare(b.title));
+    const where = select(pools.map((p) => ({ value: p.id, label: p.title })), poolId);
+    const write = async (docs, text) => {
+      const before = docs.map((d) => ctx.store.state.pools.get(d.id));
+      close();
+      await ctx.store.putMany('pools', docs.map((d) => ({ ...d, updatedAt: Date.now() })));
+      toast(text, { action: { label: 'Undo', run: () => ctx.store.putMany('pools', before) } });
+    };
+    const save = async () => {
+      const n = normCode(code.value);
+      if (!n) return err.show('Type a course code.');
+      const cr = parseFloat(credits.value);
+      if (!(cr >= 0 && cr <= 20)) return err.show('Credits must be between 0 and 20.');
+      const from = ctx.store.state.pools.get(poolId);
+      const to = ctx.store.state.pools.get(where.value);
+      if (!from || !to) return err.show('That pool is gone.');
+      if (to.courses.some((c) => normCode(c.code) === n && !(to.id === from.id && old && c.code === old.code))) return err.show(`${poolLabel(code.value)} is already in ${to.title}.`);
+      const nm = name.value.trim().slice(0, 80);
+      const item = { code: code.value.trim().toUpperCase().slice(0, 40), credits: cr, ...(nm ? { name: nm } : {}) };
+      if (to.id === from.id) {
+        const courses = old ? from.courses.map((c) => (c.code === old.code ? item : c)) : [...from.courses, item];
+        return write([{ ...from, courses }], old ? 'Saved.' : `Added ${poolLabel(item.code)}.`);
+      }
+      const docs = [{ ...to, courses: [...to.courses, item] }];
+      if (old) docs.push({ ...from, courses: from.courses.filter((c) => c.code !== old.code) });
+      return write(docs, `${old ? 'Moved' : 'Added'} ${poolLabel(item.code)} to ${to.title}.`);
+    };
+    for (const i of [code, name, credits]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    return [field('Course name', name), h('div', { class: 'grid2' }, field('Course code', code), field('Credits', credits)), field('Pool', where), err,
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary-btn', type: 'button', onclick: save }, old ? 'Save' : 'Add'),
+        old ? h('button', { class: 'secondary-btn', type: 'button', onclick: () => placeFromPool(ctx, old) }, 'Add to a term…') : null,
+        old ? h('button', { class: 'danger-btn', type: 'button', onclick: () => {
+          const from = ctx.store.state.pools.get(poolId);
+          if (from) write([{ ...from, courses: from.courses.filter((c) => c.code !== old.code) }], `Removed ${poolLabel(old.code)} from ${from.title}.`);
+        } }, 'Remove from pool') : null,
+        h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel'))];
+  });
+}
+
 function placeFromPool(ctx, pc) {
   const st = ctx.store.state;
   const terms = P.visibleTerms(st.settings);
-  sheet(`Add ${pc.code}`, (close) => {
+  const opts = poolOptions(pc.code);
+  sheet(`Add ${poolLabel(pc.code)}`, (close) => {
     const err = errorBox();
+    const which = select(opts.map((c) => ({ value: c, label: displayCode(c) })), opts[0]);
     const term = select(terms.map((t) => ({ value: t, label: termName(t) })), st.settings.currentTerm);
-    return [h('p', { class: 'muted' }, 'It stays in the pool too.'), field('Term', term), err,
+    return [h('p', { class: 'muted' }, 'It stays in the pool too.'), opts.length > 1 ? field('Which one', which) : null, field('Term', term), err,
       h('div', { class: 'actions' },
         h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
           try {
-            const c = newCourse(st, pc.code, term.value, { credits: pc.credits || 3 });
+            const c = newCourse(ctx.store.state, opts.length > 1 ? which.value : pc.code, term.value, { credits: pc.credits ?? 3, name: pc.name || '' });
             arrive(ctx, c.key);
             await ctx.store.put('courses', c);
             close(); toast(`Added ${displayCode(c.code)} to ${termName(term.value)}.`);
@@ -341,20 +398,28 @@ function placeFromPool(ctx, pc) {
   });
 }
 
-function poolSheet(ctx, old = null) {
+/** A pool entry with several courses ("ECON 312/314") was dropped on a term: ask which one it is. */
+export function pickOptionSheet(label, codes, onPick) {
+  sheet(`Which one? ${label}`, (close) => [
+    h('div', { class: 'actions' },
+      codes.map((c) => h('button', { class: 'secondary-btn', type: 'button', onclick: () => { close(); onPick(c); } }, displayCode(c))),
+      h('button', { class: 'ghost-btn', type: 'button', onclick: close }, 'Cancel'))]);
+}
+
+export function poolSheet(ctx, old = null) {
   sheet(old ? old.title : 'New pool', (close) => {
     const err = errorBox();
     const title = h('input', { class: 'input', type: 'text', maxlength: '60', value: old ? old.title : '', placeholder: 'e.g. Math minor' });
-    const codes = h('textarea', { class: 'input textarea', rows: '6', placeholder: 'One course per line, e.g.\nMATH 205\nMATH 301' });
-    codes.value = old ? old.courses.map((c) => c.code).join('\n') : '';
+    const codes = h('textarea', { class: 'input textarea', rows: '6', placeholder: 'One course per line, name after a | if you like:\nMATH 205 | Abstract Algebra\nMATH 301' });
+    codes.value = old ? old.courses.map(poolLine).join('\n') : '';
     return [field('Name', title), field('Courses', codes), err,
       h('div', { class: 'actions' },
         h('button', { class: 'primary-btn', type: 'button', onclick: async () => {
           const t = title.value.trim();
           if (!t) return err.show('Give the pool a name.');
           const seen = new Set();
-          const list = codes.value.split('\n').map((x) => x.trim()).filter(Boolean).filter((x) => { const n = normCode(x); if (seen.has(n)) return false; seen.add(n); return true; })
-            .map((code) => ({ code: code.slice(0, 40), credits: (old && (old.courses.find((c) => normCode(c.code) === normCode(code)) || {}).credits) || 3 }));
+          const list = codes.value.split('\n').map(parsePoolLine).filter((x) => { const n = normCode(x.code); if (!n || seen.has(n)) return false; seen.add(n); return true; })
+            .map(({ code, name }) => ({ code, credits: (old && (old.courses.find((c) => normCode(c.code) === normCode(code)) || {}).credits) ?? 3, ...(name ? { name } : {}) }));
           await ctx.store.put('pools', { ...(old || { id: newId(), createdAt: Date.now() }), title: t.slice(0, 60), courses: list, updatedAt: Date.now() });
           close();
         } }, 'Save'),
@@ -452,7 +517,7 @@ export function courseSheet(ctx, key, opts = {}) {
       }),
       field_ === 'grade' ? P.OTHER_GRADES.map((g) => h('button', { type: 'button', class: 'gbtn g-o', 'data-g': g, 'aria-pressed': String(val === g), title: P.OTHER_LABEL[g], onclick: () => pick(g) }, h('b', {}, g), h('small', {}, P.OTHER_LABEL[g].slice(0, 5)))) : null);
       wrap.replaceChildren(
-        h('p', { class: 'muted' }, `${termName(cur.term)} · ${cur.credits} credits${cur.equivalents ? ` · ≡ ${cur.equivalents}` : ''}${cur.instructor ? ` · ${cur.instructor}` : ''}`),
+        h('p', { class: 'muted' }, `${cur.name ? `${cur.name} · ` : ''}${termName(cur.term)} · ${cur.credits} credits${cur.equivalents ? ` · ≡ ${cur.equivalents}` : ''}${cur.instructor ? ` · ${cur.instructor}` : ''}`),
         h('div', { class: 'segmented two' },
           h('button', { type: 'button', 'aria-pressed': String(field_ === 'grade'), onclick: () => { field_ = 'grade'; draw(); } }, 'Final grade'),
           h('button', { type: 'button', 'aria-pressed': String(field_ === 'expected'), onclick: () => { field_ = 'expected'; draw(); } }, ico('pencil', { size: 15, width: 4 }), 'Expected')),
@@ -472,6 +537,8 @@ function detailsForm(ctx, getCur, close) {
   const s = settingsOf(st);
   const terms = P.visibleTerms(s);
   const err = errorBox();
+  const code = h('input', { class: 'input', type: 'text', maxlength: '30', value: displayCode(c.code), autocapitalize: 'characters' });
+  const name = h('input', { class: 'input', type: 'text', maxlength: '80', value: c.name || '', placeholder: 'e.g. Behavioral Economics' });
   const credits = h('input', { class: 'input', type: 'number', min: '0', max: '20', step: '0.5', value: String(c.credits) });
   const instructor = h('input', { class: 'input', type: 'text', maxlength: '60', value: c.instructor || '', placeholder: 'Surname' });
   const equiv = h('input', { class: 'input', type: 'text', maxlength: '80', value: c.equivalents || '', placeholder: 'e.g. MFIN 202 (comma between several)', autocapitalize: 'characters' });
@@ -496,17 +563,26 @@ function detailsForm(ctx, getCur, close) {
     const cr = parseFloat(credits.value);
     if (!(cr >= 0 && cr <= 20)) return err.show('Credits must be between 0 and 20.');
     const cur = getCur();
-    const next = { ...cur, credits: cr, instructor: instructor.value.trim().slice(0, 60), notes: notes.value.slice(0, 1000),
+    if (!normCode(code.value)) return err.show('Type a course code.');
+    const renamed = normCode(code.value) !== cur.code;
+    const next = { ...cur, name: name.value.trim().slice(0, 80), credits: cr, instructor: instructor.value.trim().slice(0, 60), notes: notes.value.slice(0, 1000),
       includeInGpa: inGpa.checked, transfer: transfer.checked, transferFrom: tFrom.value.trim(), transferFor: tFor.value.trim(),
       equivalents: equiv.value.trim().slice(0, 80), retakeOf: retake.value, color, updatedAt: Date.now() };
-    if (move.value === cur.term) {
+    if (move.value === cur.term && !renamed) {
       await ctx.store.put('courses', next);
       toast('Saved.');
       close();
       return;
     }
     let m;
-    try { m = planMove({ ...ctx.store.state, courses: new Map(ctx.store.state.courses).set(cur.key, next) }, cur.key, move.value); } catch (e) { if (e instanceof PlanError) { err.show(e.message); return; } throw e; }
+    try { m = planMove({ ...ctx.store.state, courses: new Map(ctx.store.state.courses).set(cur.key, next) }, cur.key, move.value, Date.now(), code.value); } catch (e) { if (e instanceof PlanError) { err.show(e.message); return; } throw e; }
+    if (move.value === cur.term) { // only the code changed: everything linked to the course follows it
+      const u = undoPlan(ctx.store.state, moveIds(m));
+      close();
+      await applyMove(ctx.store, m);
+      toast(`Renamed to ${displayCode(m.course.code)}.`, { action: { label: 'Undo', run: () => applyUndo(ctx.store, u) } });
+      return;
+    }
     // The row flies to its new term card (on the Plan view), then the move is saved.
     close();
     SFX.play('coin');
@@ -533,7 +609,9 @@ function detailsForm(ctx, getCur, close) {
   };
   return h('div', { class: 'course-details' },
     h('div', { class: 'section-title' }, 'Details'),
-    h('div', { class: 'grid2' }, field('Credits', credits), field('Move to', move)),
+    field('Course name', name),
+    h('div', { class: 'grid2' }, field('Course code', code), field('Credits', credits)),
+    field('Move to', move),
     field('Instructor', instructor),
     field('Equivalent class(es)', equiv, h('span', { class: 'hint' }, 'Other codes this course counts as. Pools tick them off too.')),
     field('Retake of', retake),

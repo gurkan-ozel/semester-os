@@ -1,6 +1,6 @@
 // Courses: one document per course and term, keyed "ECON301@SO2".
 
-import { courseKey, displayCode, splitKey } from '../terms.js';
+import { courseKey, displayCode, normCode, splitKey } from '../terms.js';
 import { LETTERS } from '../import/csv.js';
 
 export const PALETTE = ['#0d9c8b', '#6a58e6', '#ff6589', '#f0a500', '#3576dd', '#ff8a3d', '#8a5cd6', '#2f9e55'];
@@ -23,6 +23,7 @@ export function mergeCourses(existing, imported, now = Date.now(), { mode = 'csv
       key,
       code: c.code,
       term: c.term,
+      name: c.name || (old && old.name) || '',
       credits: c.credits,
       grade: c.grade || (old && old.grade) || '',
       expected: c.expected || (old && old.expected) || '',
@@ -44,15 +45,15 @@ export function mergeCourses(existing, imported, now = Date.now(), { mode = 'csv
     if (mode === 'fill') {
       // Planner edits win; the CSV only fills fields that are still empty here.
       const filled = { ...old };
-      for (const f of ['grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'notes']) if (!old[f] && next[f]) filled[f] = next[f];
-      if (['grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'notes'].some((f) => filled[f] !== old[f])) {
+      for (const f of ['name', 'grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'notes']) if (!old[f] && next[f]) filled[f] = next[f];
+      if (['name', 'grade', 'expected', 'instructor', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'notes'].some((f) => filled[f] !== old[f])) {
         writes.push({ ...filled, updatedAt: now });
         updated++;
       }
       continue;
     }
-    const changed = ['credits', 'grade', 'expected', 'instructor', 'transfer', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'includeInGpa', 'notes']
-      .some((f) => old[f] !== next[f]);
+    const changed = ['name', 'credits', 'grade', 'expected', 'instructor', 'transfer', 'transferFor', 'transferFrom', 'equivalents', 'retakeOf', 'includeInGpa', 'notes']
+      .some((f) => (f === 'name' ? old.name || '' : old[f]) !== next[f]);
     if (changed) {
       writes.push({ ...old, ...next, updatedAt: now });
       updated++;
@@ -95,7 +96,10 @@ export function poolDocs(pools, existing, now = Date.now(), { mode = 'csv' } = {
   return pools.filter((p) => mode !== 'fill' || !(existing && existing.has(poolId(p.title)))).map((p) => {
     const id = poolId(p.title);
     const old = existing && existing.get(id);
-    return { id, title: p.title, courses: p.courses, createdAt: (old && old.createdAt) || now, updatedAt: now };
+    // a file without names never wipes the names typed here
+    const names = new Map(((old && old.courses) || []).filter((c) => c.name).map((c) => [normCode(c.code), c.name]));
+    const courses = p.courses.map((c) => (!c.name && names.has(normCode(c.code)) ? { ...c, name: names.get(normCode(c.code)) } : c));
+    return { id, title: p.title, courses, createdAt: (old && old.createdAt) || now, updatedAt: now };
   });
 }
 
@@ -106,4 +110,44 @@ function poolId(title) {
 /** A course's equivalent classes ("MFIN 202, FIN 301") as normalised codes. */
 export function equivCodes(c) {
   return String((c && c.equivalents) || '').split(/[,;/]+/).map((x) => x.trim().toUpperCase().replace(/[^A-Z0-9()]/g, '')).filter(Boolean);
+}
+
+// ---------- pool courses ----------
+
+/**
+ * The real courses a pool entry stands for: "ECON 312/314" → ECON312, ECON314;
+ * "MGIS 301/410 OR QMBU420" → MGIS301, MGIS410, QMBU420; a plain code → itself.
+ */
+export function poolOptions(raw) {
+  const out = [];
+  for (const part of String(raw || '').toUpperCase().split(/\s+OR\s+|[,;]/)) {
+    let prefix = '';
+    for (const bit of part.split('/').map((x) => x.trim()).filter(Boolean)) {
+      const m = /^([A-Z]+)\s*\d/.exec(bit);
+      if (m) prefix = m[1];
+      const code = normCode(/^\d/.test(bit) ? prefix + bit : bit);
+      if (code && !out.includes(code)) out.push(code);
+    }
+  }
+  return out;
+}
+
+/** A pool entry as it was typed ("ECON 312/314" keeps its slash); plain codes get their space. */
+export function poolLabel(raw) {
+  const s = String(raw || '').trim();
+  return /^[A-Z]+\s*\d+[A-Z]?$/i.test(s) ? displayCode(s) : s;
+}
+
+/** Is a pool entry covered by the plan? `taken` holds normalised codes. */
+export function poolTaken(raw, taken) {
+  return taken.has(normCode(raw)) || poolOptions(raw).some((c) => taken.has(c));
+}
+
+/** One pool line as text ("MATH 205 | Abstract Algebra") and back. */
+export function poolLine(c) { return c.name ? `${c.code} | ${c.name}` : c.code; }
+export function parsePoolLine(line) {
+  const i = line.indexOf('|');
+  const code = (i < 0 ? line : line.slice(0, i)).trim().slice(0, 40);
+  const name = i < 0 ? '' : line.slice(i + 1).trim().slice(0, 80);
+  return { code, name };
 }
